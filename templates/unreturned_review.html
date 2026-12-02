@@ -1,0 +1,27 @@
+{% if review[0] %}
+<section>
+    <h3>Unreturned item review</h3>
+    {% if review[1] %}
+        <p><strong>{{ review[1] }}</strong> {{ review[2] }}</p>
+        {% if review[1] == "Lost" %}
+            <p>Loss charge ¥{{ "%.2f"|format(review[3]) }}. Remaining refund ¥{{ "%.2f"|format(review[4]) }}.</p>
+            {% if owner_view and deposit_status == "Held" and review[4] > 0 %}
+                <form method="post" action="{{ url_for('report_loss_refund', request_id=review_rental_id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit">Report simulated loss refund</button>
+                </form>
+            {% endif %}
+        {% endif %}
+    {% elif review[5] %}
+        <p>Submit or update your statement by {{ review[0] }} UTC. The reviewing administrator can read it.</p>
+        <form method="post" action="{{ url_for('submit_unreturned_evidence', request_id=review_rental_id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label for="evidence-{{ review_rental_id }}">Your evidence</label>
+            <textarea id="evidence-{{ review_rental_id }}" name="evidence" maxlength="2000" required>{{ review[6] or '' }}</textarea>
+            <button type="submit">Save evidence</button>
+        </form>
+    {% else %}
+        <p>The evidence window has closed. Waiting for the administrator’s decision.</p>
+    {% endif %}
+</section>
+{% endif %}

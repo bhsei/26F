@@ -904,6 +904,176 @@ class RentalWorkflowTests(unittest.TestCase):
                 ("Completed", 12 * overdue_days),
             )
 
+    def test_unreturned_review_opens_once_after_seven_calendar_days(self):
+        with self.database_connection() as connection:
+            rental_ids = []
+            for days in (6, 7):
+                rental_ids.append(connection.execute(
+                    """
+                    INSERT INTO borrowing_requests (
+                        equipment_id, borrower_id, start_date, end_date,
+                        status, payment_status, deposit_status
+                    )
+                    VALUES (?, ?, date('now', '+8 hours', '-14 days'),
+                            date('now', '+8 hours', ?), 'Overdue', 'Paid', 'Held')
+                    """,
+                    (self.equipment_id, self.borrower_id, f"-{days} days"),
+                ).lastrowid)
+
+        for _ in range(2):
+            self.assertEqual(self.client.get("/").status_code, 200)
+
+        with self.database_connection() as connection:
+            rows = connection.execute(
+                """
+                SELECT unreturned_review_opened_at,
+                       unreturned_review_deadline = datetime(unreturned_review_opened_at, '+48 hours'),
+                       deposit_status
+                FROM borrowing_requests WHERE id IN (?, ?) ORDER BY id
+                """,
+                rental_ids,
+            ).fetchall()
+            self.assertEqual(rows[0], (None, None, "Held"))
+            self.assertIsNotNone(rows[1][0])
+            self.assertEqual(rows[1][1:], (1, "Held"))
+            recipients = connection.execute(
+                """SELECT user_id FROM notifications
+                   WHERE message LIKE 'An administrator review opened%'
+                   ORDER BY user_id"""
+            ).fetchall()
+            self.assertEqual(recipients, sorted([(self.owner_id,), (self.borrower_id,)]))
+
+    def test_unreturned_review_evidence_and_loss_refund(self):
+        with self.database_connection() as connection:
+            admin_id = connection.execute(
+                """INSERT INTO users (name, email, student_id, password, role)
+                   VALUES ('Reviewer', 'reviewer@test.example', 'reviewer-loss',
+                           'unused', 'admin')"""
+            ).lastrowid
+            connection.execute("UPDATE users SET role = 'admin' WHERE id = ?", (self.owner_id,))
+            rental_id = connection.execute(
+                """
+                INSERT INTO borrowing_requests (
+                    equipment_id, borrower_id, start_date, end_date,
+                    status, payment_status, deposit_status
+                ) VALUES (?, ?, date('now', '-14 days'), date('now', '-8 days'),
+                          'Overdue', 'Paid', 'Held')
+                """,
+                (self.equipment_id, self.borrower_id),
+            ).lastrowid
+
+        evidence_url = f"/rentals/{rental_id}/unreturned-evidence"
+        decision_url = f"/admin/rentals/{rental_id}/unreturned-decision"
+        refund_url = f"/requests/{rental_id}/report-loss-refund"
+        confirm_url = f"/rentals/{rental_id}/confirm-refund"
+
+        self.sign_in_as(self.borrower_id)
+        self.assertIn(evidence_url.encode(), self.client.get("/my-rentals").data)
+        self.assertEqual(self.client.post(evidence_url, data={"evidence": "Borrower statement"}).status_code, 302)
+        self.sign_in_as(self.owner_id)
+        owner_page = self.client.get("/requests").data
+        self.assertIn(evidence_url.encode(), owner_page)
+        self.assertNotIn(b"Borrower statement", owner_page)
+        self.assertEqual(self.client.post(evidence_url, data={"evidence": "Owner statement"}).status_code, 302)
+
+        decision = {"decision": "Lost", "reason": "Reviewed both statements", "loss_charge": "12"}
+        self.sign_in_as(admin_id)
+        self.assertEqual(self.client.post(evidence_url, data={"evidence": "Not a party"}).status_code, 404)
+        self.assertEqual(self.client.post(decision_url, data=decision).status_code, 409)
+        with self.database_connection() as connection:
+            connection.execute(
+                "UPDATE borrowing_requests SET unreturned_review_deadline = datetime('now', '-1 minute') WHERE id = ?",
+                (rental_id,),
+            )
+
+        self.sign_in_as(self.owner_id)
+        self.assertEqual(self.client.post(evidence_url, data={"evidence": "Too late"}).status_code, 409)
+        self.assertEqual(self.client.post(decision_url, data=decision).status_code, 403)
+        self.sign_in_as(admin_id)
+        dashboard = self.client.get("/admin").data
+        self.assertIn(b"Owner statement", dashboard)
+        self.assertIn(b"Borrower statement", dashboard)
+        self.assertIn(decision_url.encode(), dashboard)
+        self.assertEqual(self.client.post(decision_url, data={**decision, "loss_charge": "21"}).status_code, 400)
+        self.assertEqual(self.client.post(decision_url, data=decision).status_code, 302)
+        self.assertEqual(self.client.post(decision_url, data=decision).status_code, 409)
+
+        self.sign_in_as(self.owner_id)
+        self.assertIn(refund_url.encode(), self.client.get("/requests").data)
+        self.assertEqual(self.client.post(refund_url).status_code, 302)
+        self.assertEqual(self.client.post(confirm_url).status_code, 409)
+        self.sign_in_as(self.borrower_id)
+        self.assertIn(confirm_url.encode(), self.client.get("/my-rentals").data)
+        self.assertEqual(self.client.post(confirm_url).status_code, 302)
+        with self.database_connection() as connection:
+            self.assertEqual(connection.execute(
+                """
+                SELECT status, deposit_status, unreturned_loss_charge,
+                       unreturned_refund_amount, unreturned_decided_by
+                FROM borrowing_requests WHERE id = ?
+                """,
+                (rental_id,),
+            ).fetchone(), ("Lost", "Settled", 12.0, 8.0, admin_id))
+
+    def test_unreturned_review_can_extend_or_close_a_recorded_return(self):
+        with self.database_connection() as connection:
+            admin_id = connection.execute(
+                """INSERT INTO users (name, email, student_id, password, role)
+                   VALUES ('Reviewer', 'reviewer@test.example', 'reviewer-return',
+                           'unused', 'admin')"""
+            ).lastrowid
+            connection.execute(
+                "UPDATE equipment SET available_until = date('now', '+30 days') WHERE id = ?",
+                (self.equipment_id,),
+            )
+            rental_id = connection.execute(
+                """
+                INSERT INTO borrowing_requests (
+                    equipment_id, borrower_id, start_date, end_date, status,
+                    payment_status, deposit_status, unreturned_review_opened_at,
+                    unreturned_review_deadline
+                ) VALUES (?, ?, date('now', '-14 days'), date('now', '-8 days'),
+                          'Overdue', 'Paid', 'Held', datetime('now', '-3 days'),
+                          datetime('now', '-1 day'))
+                """,
+                (self.equipment_id, self.borrower_id),
+            ).lastrowid
+            new_end = connection.execute("SELECT date('now', '+5 days')").fetchone()[0]
+
+        url = f"/admin/rentals/{rental_id}/unreturned-decision"
+        self.sign_in_as(admin_id)
+        self.assertEqual(self.client.post(url, data={"decision": "Returned", "reason": "Returned"}).status_code, 409)
+        self.assertEqual(self.client.post(url, data={
+            "decision": "Extended", "reason": "More time agreed", "end_date": new_end,
+        }).status_code, 302)
+        with self.database_connection() as connection:
+            self.assertEqual(connection.execute(
+                "SELECT status, end_date, deposit_status FROM borrowing_requests WHERE id = ?",
+                (rental_id,),
+            ).fetchone(), ("Approved", new_end, "Held"))
+            connection.execute(
+                """UPDATE borrowing_requests SET status = 'Overdue',
+                   end_date = date('now', '-8 days')
+                   WHERE id = ?""", (rental_id,),
+            )
+
+        self.sign_in_as(self.owner_id)
+        self.assertEqual(self.client.post(f"/requests/{rental_id}/complete").status_code, 302)
+        with self.database_connection() as connection:
+            connection.execute(
+                "UPDATE borrowing_requests SET unreturned_review_deadline = datetime('now', '-1 day') WHERE id = ?",
+                (rental_id,),
+            )
+        self.sign_in_as(admin_id)
+        self.assertEqual(self.client.post(url, data={
+            "decision": "Returned", "reason": "The owner recorded receipt",
+        }).status_code, 302)
+        with self.database_connection() as connection:
+            self.assertEqual(connection.execute(
+                "SELECT status, unreturned_decision, deposit_status FROM borrowing_requests WHERE id = ?",
+                (rental_id,),
+            ).fetchone(), ("Completed", "Returned", "Held"))
+
     def test_unreturned_rental_is_marked_overdue_and_can_be_completed(self):
         yesterday = date.today() - timedelta(days=1)
         with self.database_connection() as connection:

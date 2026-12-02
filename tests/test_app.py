@@ -1,6 +1,5 @@
 import io
 import logging
-import math
 import os
 import re
 import sqlite3
@@ -15,7 +14,7 @@ os.environ.setdefault("FLASK_SECRET_KEY", "test-only-campusshare-secret-key")
 
 import app as campusshare
 from database import connect_database
-from rental_reminders import create_due_return_reminders
+from rental_reminders import create_due_return_reminders, expire_unpaid_requests
 from werkzeug.security import check_password_hash, generate_password_hash
 
 
@@ -250,18 +249,18 @@ class RentalWorkflowTests(unittest.TestCase):
         )
         response = self.client.post(f"/qr-payment/confirm/{token}")
         self.assertEqual(response.status_code, 200)
-        self.assertIn(b"Demo Payment Confirmed", response.data)
-        self.assertEqual(self.get_request(request_id)[1], "Paid")
+        self.assertIn(b"Demo payment reported", response.data)
+        self.assertEqual(self.get_request(request_id)[1], "Declared")
         with self.database_connection() as connection:
             self.assertEqual(
                 connection.execute(
                     """
                     SELECT user_id, message
                     FROM notifications
-                    WHERE message = 'Borrower paid for the rental of Camera.'
+                    WHERE message = 'Borrower reported a simulated rental payment for Camera. Confirm receipt in Requests.'
                     """
                 ).fetchone(),
-                (self.owner_id, "Borrower paid for the rental of Camera."),
+                (self.owner_id, "Borrower reported a simulated rental payment for Camera. Confirm receipt in Requests."),
             )
 
         response = self.client.post(f"/qr-payment/confirm/{token}")
@@ -272,19 +271,29 @@ class RentalWorkflowTests(unittest.TestCase):
                     """
                     SELECT COUNT(*)
                     FROM notifications
-                    WHERE message = 'Borrower paid for the rental of Camera.'
+                    WHERE message = 'Borrower reported a simulated rental payment for Camera. Confirm receipt in Requests.'
                     """
                 ).fetchone()[0],
                 1,
             )
 
+        confirm_url = f"/requests/{request_id}/confirm-rental-payment"
+        self.assertEqual(self.client.post(confirm_url).status_code, 409)
         self.sign_in_as(self.owner_id)
+        self.assertIn(confirm_url.encode(), self.client.get("/requests").data)
+        self.assertEqual(self.client.post(f"/requests/{request_id}/approve").status_code, 409)
+        self.assertEqual(self.client.post(confirm_url).status_code, 302)
+        self.assertEqual(self.client.post(confirm_url).status_code, 409)
+        self.assertEqual(self.get_request(request_id)[1], "Paid")
 
         # Approval is not allowed until a required deposit is held.
         response = self.client.post(f"/requests/{request_id}/approve")
         self.assertEqual(response.status_code, 409)
         self.assertEqual(self.get_request(request_id)[0], "Pending")
 
+        self.sign_in_as(self.borrower_id)
+        self.assertEqual(self.client.post(f"/rentals/{request_id}/report-deposit").status_code, 302)
+        self.sign_in_as(self.owner_id)
         response = self.client.post(f"/confirm-deposit/{request_id}")
         self.assertEqual(response.status_code, 302)
 
@@ -353,6 +362,11 @@ class RentalWorkflowTests(unittest.TestCase):
                 "UPDATE borrowing_requests SET payment_status = 'Paid' WHERE id = ?",
                 (request_id,),
             )
+        self.assertEqual(self.client.post(f"/confirm-deposit/{request_id}").status_code, 409)
+        self.sign_in_as(self.borrower_id)
+        self.assertEqual(self.client.post(f"/rentals/{request_id}/report-deposit").status_code, 302)
+        self.assertEqual(self.client.post(f"/confirm-deposit/{request_id}").status_code, 403)
+        self.sign_in_as(self.owner_id)
         self.assertEqual(
             self.client.post(f"/confirm-deposit/{request_id}").status_code, 302
         )
@@ -973,18 +987,7 @@ class RentalWorkflowTests(unittest.TestCase):
             )
 
     def test_hourly_late_fee_uses_hourly_rate_once_per_late_day(self):
-        yesterday = date.today() - timedelta(days=1)
-        return_time = datetime.strptime("23:59", "%H:%M").time()
-        expected_late_days = math.ceil(
-            max(
-                0,
-                (
-                    datetime.now()
-                    - datetime.combine(yesterday, return_time)
-                ).total_seconds(),
-            )
-            / (24 * 60 * 60)
-        )
+        yesterday = date(2026, 1, 1)
         with self.database_connection() as connection:
             connection.execute(
                 "UPDATE equipment SET price_unit = 'hour' WHERE id = ?",
@@ -1012,7 +1015,8 @@ class RentalWorkflowTests(unittest.TestCase):
             ).fetchone()[0]
 
         self.sign_in_as(self.owner_id)
-        response = self.client.post(f"/requests/{request_id}/complete")
+        with patch("campusshare_routes.china_now", return_value=datetime(2026, 1, 2, 0, 29)):
+            response = self.client.post(f"/requests/{request_id}/complete")
         self.assertEqual(response.status_code, 302)
         with self.database_connection() as connection:
             self.assertEqual(
@@ -1020,7 +1024,57 @@ class RentalWorkflowTests(unittest.TestCase):
                     "SELECT status, late_fee FROM borrowing_requests WHERE id = ?",
                     (request_id,),
                 ).fetchone(),
-                ("Completed", 12.0 * expected_late_days),
+                ("Completed", 12.0),
+            )
+
+    def test_scheduled_expiry_leaves_paid_and_future_rentals_pending(self):
+        with self.database_connection() as connection:
+            for start_time, payment_status in (
+                ("10:00", "Unpaid"), ("10:00", "Paid"), ("12:00", "Unpaid"),
+            ):
+                connection.execute(
+                    """
+                    INSERT INTO borrowing_requests (
+                        equipment_id, borrower_id, start_date, end_date,
+                        start_time, price_unit, payment_status
+                    ) VALUES (?, ?, '2026-11-01', '2026-11-01', ?, 'hour', ?)
+                    """,
+                    (self.equipment_id, self.borrower_id, start_time, payment_status),
+                )
+        now = datetime(2026, 11, 1, 11)
+        self.assertEqual(expire_unpaid_requests(campusshare.DATABASE, now), 1)
+        self.assertEqual(expire_unpaid_requests(campusshare.DATABASE, now), 0)
+        with self.database_connection() as connection:
+            self.assertEqual(
+                connection.execute(
+                    "SELECT status FROM borrowing_requests ORDER BY id"
+                ).fetchall(),
+                [("Cancelled",), ("Pending",), ("Pending",)],
+            )
+
+    def test_only_borrower_can_cancel_an_unpaid_pending_rental(self):
+        with self.database_connection() as connection:
+            request_id = connection.execute(
+                """
+                INSERT INTO borrowing_requests (
+                    equipment_id, borrower_id, start_date, end_date
+                ) VALUES (?, ?, '2026-11-01', '2026-11-02')
+                """,
+                (self.equipment_id, self.borrower_id),
+            ).lastrowid
+
+        url = f"/rentals/{request_id}/cancel"
+        self.sign_in_as(self.owner_id)
+        self.assertEqual(self.client.post(url).status_code, 409)
+        self.sign_in_as(self.borrower_id)
+        self.assertEqual(self.client.post(url).status_code, 302)
+        self.assertEqual(self.client.post(url).status_code, 409)
+        with self.database_connection() as connection:
+            self.assertEqual(
+                connection.execute(
+                    "SELECT status FROM borrowing_requests WHERE id = ?", (request_id,)
+                ).fetchone()[0],
+                "Cancelled",
             )
 
     def test_owner_can_reject_pending_request(self):
@@ -1077,13 +1131,13 @@ class RentalWorkflowTests(unittest.TestCase):
                     "SELECT status, payment_status, deposit_status "
                     "FROM borrowing_requests WHERE id = ?", (rental_id,)
                 ).fetchone(),
-                ("Rejected", "Refunded", "Refunded"),
+                ("Rejected", "Refund Declared", "Refund Declared"),
             )
             notice = connection.execute(
                 "SELECT message FROM notifications WHERE user_id = ? "
                 "ORDER BY id DESC LIMIT 1", (self.borrower_id,)
             ).fetchone()[0]
-            self.assertIn("marked refunded", notice)
+            self.assertIn("reported refunded", notice)
 
         # Repeated rejection must not issue another refund or notification.
         repeated = self.client.post(f"/requests/{rental_id}/reject")
@@ -1096,6 +1150,18 @@ class RentalWorkflowTests(unittest.TestCase):
                 ).fetchone()[0],
                 1,
             )
+        confirm_url = f"/rentals/{rental_id}/confirm-refund"
+        self.assertEqual(self.client.post(confirm_url).status_code, 409)
+        self.sign_in_as(self.borrower_id)
+        self.assertIn(confirm_url.encode(), self.client.get("/my-rentals").data)
+        self.assertEqual(self.client.post(confirm_url).status_code, 302)
+        self.assertEqual(self.client.post(confirm_url).status_code, 409)
+        with self.database_connection() as connection:
+            self.assertEqual(connection.execute(
+                "SELECT payment_status, deposit_status FROM borrowing_requests WHERE id = ?",
+                (rental_id,),
+            ).fetchone(), ("Refunded", "Refunded"))
+
 
     def test_non_owner_cannot_reject_paid_pending_request(self):
         with self.database_connection() as connection:
@@ -1198,6 +1264,14 @@ class RentalWorkflowTests(unittest.TestCase):
         self.sign_in_as(self.borrower_id)
         response = self.client.post(f"/pay-late-fee/{request_id}")
         self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.get_request(request_id)[3], "Declared")
+
+        confirm_url = f"/requests/{request_id}/confirm-late-fee"
+        self.assertEqual(self.client.post(confirm_url).status_code, 409)
+        self.sign_in_as(self.owner_id)
+        self.assertIn(confirm_url.encode(), self.client.get("/requests").data)
+        self.assertEqual(self.client.post(confirm_url).status_code, 302)
+        self.assertEqual(self.client.post(confirm_url).status_code, 409)
         self.assertEqual(self.get_request(request_id)[3], "Paid")
 
     def test_forgot_password_handles_unknown_and_registered_emails(self):
@@ -1661,6 +1735,9 @@ class RentalWorkflowTests(unittest.TestCase):
                     (request_id,),
                 )
 
+            self.sign_in_as(self.borrower_id)
+            self.assertEqual(self.client.post(f"/rentals/{request_id}/report-deposit").status_code, 302)
+            self.sign_in_as(self.owner_id)
             deposit_response = self.client.post(
                 f"/confirm-deposit/{request_id}"
             )
@@ -1703,9 +1780,8 @@ class RentalWorkflowTests(unittest.TestCase):
             self.sign_in_as(self.owner_id)
             resolution_response = self.client.post(
                 f"/damage-dispute/{request_id}/resolve",
-                data={"resolution": "uphold"},
+                data={"resolution": "revise", "damage_charge": "5"},
             )
-            self.assertEqual(resolution_response.status_code, 302)
             self.assertEqual(resolution_response.status_code, 302)
             with self.database_connection() as connection:
                 connection.execute(
@@ -1879,6 +1955,41 @@ class RentalWorkflowTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"Administrator tools", response.data)
+
+    def test_removing_allowlist_entry_does_not_revoke_stored_admin_role(self):
+        with patch.dict(
+            campusshare.app.config,
+            {"ADMIN_EMAILS": frozenset({"owner@test.example"})},
+        ):
+            campusshare.init_db()
+
+        with patch.dict(campusshare.app.config, {"ADMIN_EMAILS": frozenset()}):
+            campusshare.init_db()
+            self.sign_in_as(self.owner_id)
+            self.assertEqual(self.client.get("/admin").status_code, 200)
+            self.sign_in_as(self.borrower_id)
+            self.assertEqual(self.client.get("/admin").status_code, 403)
+
+    def test_administrator_cannot_suspend_another_admin_or_themselves(self):
+        with self.database_connection() as connection:
+            connection.execute("UPDATE users SET role = 'admin'")
+
+        self.sign_in_as(self.owner_id)
+        for user_id in (self.owner_id, self.borrower_id):
+            with self.subTest(user_id=user_id):
+                response = self.client.post(
+                    f"/admin/users/{user_id}/suspension",
+                    data={"action": "suspend"},
+                )
+                self.assertEqual(response.status_code, 403)
+
+        with self.database_connection() as connection:
+            self.assertEqual(
+                connection.execute(
+                    "SELECT COUNT(*) FROM users WHERE suspended = 1"
+                ).fetchone()[0],
+                0,
+            )
 
     def test_other_users_public_pages_show_names_not_emails_or_student_ids(self):
         owner_email = "private-owner-contact@buaa.edu.cn"
@@ -2058,12 +2169,85 @@ class RentalWorkflowTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 403)
 
+    def test_only_owner_can_upload_private_return_photo_before_condition_report(self):
+        from PIL import Image
+
+        with self.database_connection() as connection:
+            request_id = connection.execute(
+                """
+                INSERT INTO borrowing_requests (
+                    equipment_id, borrower_id, start_date, end_date, status
+                ) VALUES (?, ?, '2026-11-01', '2026-11-02', 'Completed')
+                """,
+                (self.equipment_id, self.borrower_id),
+            ).lastrowid
+        url = f"/rentals/{request_id}/return-photo"
+
+        def upload_photo():
+            image = io.BytesIO()
+            Image.new("RGB", (8, 8)).save(image, format="PNG")
+            image.seek(0)
+            return self.client.post(url, data={"inspection_photo": (image, "return.png")})
+
+        with patch.object(campusshare.app, "instance_path", self.temp_dir.name):
+            self.sign_in_as(self.borrower_id)
+            self.assertEqual(upload_photo().status_code, 403)
+            self.sign_in_as(self.owner_id)
+            self.assertIn(url.encode(), self.client.get("/requests").data)
+            self.assertEqual(upload_photo().status_code, 302)
+            with self.database_connection() as connection:
+                photo_id, stage = connection.execute(
+                    "SELECT id, stage FROM rental_condition_photos WHERE borrowing_request_id = ?",
+                    (request_id,),
+                ).fetchone()
+                connection.execute(
+                    "UPDATE borrowing_requests SET damage_status = 'Good Condition' WHERE id = ?",
+                    (request_id,),
+                )
+            self.assertEqual(stage, "return")
+            self.assertEqual(upload_photo().status_code, 403)
+            self.sign_in_as(self.borrower_id)
+            with self.client.get(f"/inspection-photos/{photo_id}") as response:
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("no-store", response.headers["Cache-Control"])
+
+    def test_expired_dispute_cancels_charge_and_allows_deposit_refund(self):
+        with self.database_connection() as connection:
+            request_id = connection.execute(
+                """
+                INSERT INTO borrowing_requests (
+                    equipment_id, borrower_id, start_date, end_date, status,
+                    deposit_status, damage_status, damage_charge,
+                    damage_dispute_status, damage_disputed_at
+                )
+                VALUES (?, ?, '2026-11-01', '2026-11-02', 'Completed',
+                        'Held', 'Damaged', 10, 'Pending',
+                        datetime('now', '-49 hours'))
+                """,
+                (self.equipment_id, self.borrower_id),
+            ).lastrowid
+
+        self.sign_in_as(self.owner_id)
+        self.assertEqual(self.client.get("/").status_code, 200)
+        with self.database_connection() as connection:
+            self.assertEqual(
+                connection.execute(
+                    """SELECT damage_dispute_status, damage_charge
+                       FROM borrowing_requests WHERE id = ?""",
+                    (request_id,),
+                ).fetchone(),
+                ("Cancelled", 0.0),
+            )
+        response = self.client.post(f"/refund-deposit/{request_id}")
+        self.assertEqual(response.status_code, 302)
+
     def test_administrator_can_resolve_open_damage_dispute(self):
         with self.database_connection() as connection:
-            connection.execute(
-                "UPDATE users SET role = 'admin' WHERE id = ?",
-                (self.owner_id,),
-            )
+            admin_id = connection.execute(
+                """INSERT INTO users (name, email, student_id, password, role)
+                   VALUES ('Reviewer', 'reviewer@test.example', 'reviewer-1',
+                           'unused', 'admin')"""
+            ).lastrowid
             connection.execute(
                 """
                 INSERT INTO borrowing_requests (
@@ -2082,13 +2266,31 @@ class RentalWorkflowTests(unittest.TestCase):
                 "SELECT id FROM borrowing_requests ORDER BY id DESC LIMIT 1"
             ).fetchone()[0]
 
-        self.sign_in_as(self.owner_id)
+            photo_id = connection.execute(
+                """INSERT INTO rental_condition_photos
+                   (borrowing_request_id, uploaded_by, stage, image_path)
+                   VALUES (?, ?, 'pickup', 'evidence.jpg')""",
+                (request_id, self.owner_id),
+            ).lastrowid
+
+        photo_folder = os.path.join(self.temp_dir.name, "inspection_photos")
+        os.makedirs(photo_folder)
+        with open(os.path.join(photo_folder, "evidence.jpg"), "wb") as file:
+            file.write(b"test photo")
+
+        photo_url = f"/inspection-photos/{photo_id}"
+        self.sign_in_as(admin_id)
+        with patch.object(campusshare.app, "instance_path", self.temp_dir.name):
+            with self.client.get(photo_url) as photo_response:
+                self.assertEqual(photo_response.status_code, 200)
+                self.assertIn("no-store", photo_response.headers["Cache-Control"])
         response = self.client.get("/admin")
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"Damage was pre-existing", response.data)
+        self.assertIn(photo_url.encode(), response.data)
         response = self.client.post(
             f"/damage-dispute/{request_id}/resolve",
-            data={"resolution": "revise", "damage_charge": "5"},
+            data={"resolution": "uphold"},
         )
         self.assertEqual(response.status_code, 302)
         self.assertIn("/admin", response.headers["Location"])
@@ -2102,8 +2304,11 @@ class RentalWorkflowTests(unittest.TestCase):
                     """,
                     (request_id,),
                 ).fetchone(),
-                ("Revised", 5.0),
+                ("Upheld", 10.0),
             )
+
+        with patch.object(campusshare.app, "instance_path", self.temp_dir.name):
+            self.assertEqual(self.client.get(photo_url).status_code, 404)
 
     def test_existing_accounts_are_verified_during_schema_migration(self):
         legacy_database = os.path.join(self.temp_dir.name, "legacy.db")
@@ -2453,7 +2658,7 @@ class RentalWorkflowTests(unittest.TestCase):
                     """,
                     (request_id,),
                 ).fetchone(),
-                ("Settled", 12.0, 20.0),
+                ("Settlement Refund Declared", 12.0, 20.0),
             )
         owner_response = self.client.get("/requests")
         self.assertEqual(owner_response.status_code, 200)
@@ -2461,6 +2666,10 @@ class RentalWorkflowTests(unittest.TestCase):
         self.assertIn(b"Refund to Borrower:</strong>\n    \xc2\xa58.00", owner_response.data)
 
         self.sign_in_as(self.borrower_id)
+        self.assertEqual(
+            self.client.post(f"/rentals/{request_id}/confirm-refund").status_code,
+            302,
+        )
         borrower_response = self.client.get("/my-rentals")
 
         self.assertRegex(
@@ -2565,9 +2774,9 @@ class RentalWorkflowTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 403)
 
-    def test_owner_can_uphold_or_cancel_a_disputed_damage_charge(self):
+    def test_owner_cannot_uphold_but_can_cancel_a_disputed_damage_charge(self):
         for resolution, expected_status, expected_charge in (
-            ("uphold", "Upheld", 10.0),
+            ("uphold", "Pending", 10.0),
             ("cancel", "Cancelled", 0.0),
         ):
             with self.subTest(resolution=resolution):
@@ -2606,7 +2815,7 @@ class RentalWorkflowTests(unittest.TestCase):
                     f"/damage-dispute/{request_id}/resolve",
                     data={"resolution": resolution},
                 )
-                self.assertEqual(response.status_code, 302)
+                self.assertEqual(response.status_code, 403 if resolution == "uphold" else 302)
                 with self.database_connection() as connection:
                     self.assertEqual(
                         connection.execute(
@@ -2618,8 +2827,9 @@ class RentalWorkflowTests(unittest.TestCase):
                             """,
                             (request_id,),
                         ).fetchone(),
-                        (expected_status, expected_status, expected_charge),
+                        (expected_status, "" if resolution == "uphold" else expected_status, expected_charge),
                     )
+
     def test_cancelled_damage_dispute_allows_refund_not_settlement(self):
         with self.database_connection() as connection:
             connection.execute(
@@ -2690,7 +2900,7 @@ class RentalWorkflowTests(unittest.TestCase):
 
         self.assertEqual(
             result,
-            ("Refunded", "Cancelled", "Damaged", 0.0),
+            ("Refund Declared", "Cancelled", "Damaged", 0.0),
         )
     def test_owner_can_record_zero_damage_charge(self):
         with self.database_connection() as connection:
@@ -2839,7 +3049,7 @@ class RentalWorkflowTests(unittest.TestCase):
                     "SELECT deposit_status FROM borrowing_requests WHERE id = ?",
                     (request_id,),
                 ).fetchone()[0],
-                "Refunded",
+                "Refund Declared",
             )
 
     def test_owner_cannot_record_negative_damage_charge(self):

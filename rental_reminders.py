@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 import os
 
 from database import connect_database
@@ -62,6 +62,42 @@ def create_due_return_reminders(database_path, today=None):
     return reminders_created
 
 
+def expire_unpaid_requests(database_path, now=None):
+    """Expire unpaid requests whose local rental window has begun."""
+    now = now or datetime.now(timezone(timedelta(hours=8)))
+    connection = connect_database(database_path)
+    try:
+        expired = connection.execute(
+            """
+            UPDATE borrowing_requests
+            SET status = 'Cancelled'
+            WHERE status = 'Pending' AND payment_status = 'Unpaid'
+              AND deposit_status = 'Pending'
+              AND (
+                  (price_unit = 'hour' AND start_time IS NOT NULL
+                   AND datetime(start_date || ' ' || start_time) <= datetime(?))
+                  OR ((COALESCE(price_unit, 'day') <> 'hour' OR start_time IS NULL)
+                      AND date(start_date) <= date(?))
+              )
+            RETURNING borrower_id, equipment_id
+            """,
+            (now.isoformat(timespec="minutes")[:16], now.date().isoformat()),
+        ).fetchall()
+        for borrower_id, equipment_id in expired:
+            owner_id, item_name = connection.execute(
+                "SELECT owner_id, item_name FROM equipment WHERE id = ?", (equipment_id,)
+            ).fetchone()
+            message = f"The unpaid request for {item_name} expired when the rental window began."
+            create_notification(connection, borrower_id, message, "/my-rentals")
+            create_notification(connection, owner_id, message, "/requests")
+        connection.commit()
+        return len(expired)
+    finally:
+        connection.close()
+
+
 if __name__ == "__main__":
+    expired_count = expire_unpaid_requests(DATABASE)
+    print(f"Expired {expired_count} unpaid request(s).")
     count = create_due_return_reminders(DATABASE)
     print(f"Created {count} return reminder(s).")

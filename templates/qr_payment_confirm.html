@@ -62,6 +62,11 @@
             Return to My Rentals
         </a>
 
+        {% elif declaration_pending %}
+        <h1>Demo payment reported</h1>
+        <p>The owner must confirm receipt before the rental payment is marked Paid. This is a simulation.</p>
+        <a href="{{ url_for('my_rentals') }}" class="dashboard-main-button">Return to My Rentals</a>
+
         {% else %}
 
         <h1>
@@ -84,7 +89,7 @@
         </p>
 
         <p>
-            Click below to mark this rental as paid for the demo. No real money will be processed.
+            Report your simulated payment so the owner can confirm receipt. No real money will be processed.
         </p>
 
         <form method="POST">
@@ -93,9 +98,9 @@
             <button
                 type="submit"
                 class="dashboard-main-button"
-                onclick="return confirm('Confirm this payment?');"
+                onclick="return confirm('Report this simulated payment?');"
             >
-                ✅ Confirm Demo Payment
+                ✅ Report Demo Payment
             </button>
 
         </form>

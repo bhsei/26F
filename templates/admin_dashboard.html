@@ -59,6 +59,15 @@
         </section>
 
         <section>
+            <h2>Stalled rentals for review</h2>
+            {% for rental_id, item, borrower, owner, end_date, reason in stalled_rentals %}
+                <p><strong>#{{ rental_id }} {{ item }}</strong> · {{ reason }} · ends {{ end_date }} · borrower {{ borrower }} · owner {{ owner }}</p>
+            {% else %}
+                <p>No stalled rentals to review.</p>
+            {% endfor %}
+        </section>
+
+        <section>
             <h2>Open damage disputes</h2>
             {% for dispute in disputes %}
             <article class="equipment-card">
@@ -67,6 +76,12 @@
                 <p><strong>Damage report:</strong> {{ dispute[4] }}</p>
                 <p><strong>Borrower’s dispute:</strong> {{ dispute[5] }}</p>
                 <p>Current charge: ¥{{ "%.2f"|format(dispute[6]) }}; held deposit: ¥{{ "%.2f"|format(dispute[7]) }}</p>
+                {% for photo_id, stage in dispute_photos.get(dispute[0], []) %}
+                <p><a href="{{ url_for('view_inspection_photo', photo_id=photo_id) }}">{{ stage|capitalize }} inspection photo</a></p>
+                {% endfor %}
+                {% if administrator_id in (dispute[8], dispute[9]) %}
+                <p>An independent administrator must review this dispute.</p>
+                {% else %}
                 <form method="POST" action="{{ url_for('resolve_damage_dispute', request_id=dispute[0]) }}">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <label for="resolution-{{ dispute[0] }}">Resolution</label>
@@ -86,6 +101,7 @@
                     >
                     <button class="dashboard-main-button" type="submit">Resolve dispute</button>
                 </form>
+                {% endif %}
             </article>
             {% else %}
             <p>No open damage disputes.</p>

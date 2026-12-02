@@ -185,6 +185,28 @@ def mark_overdue_rentals():
                     url_for("my_rentals"),
                 )
 
+        expired_disputes = connection.execute(
+            """
+            UPDATE borrowing_requests
+            SET damage_charge = 0,
+                damage_dispute_status = 'Cancelled',
+                damage_dispute_resolution = 'Review deadline expired'
+            WHERE damage_dispute_status = 'Pending'
+              AND status = 'Completed'
+              AND damage_status = 'Damaged'
+              AND deposit_status = 'Held'
+              AND datetime(damage_disputed_at, '+48 hours') <= datetime('now')
+            RETURNING borrower_id, equipment_id
+            """
+        ).fetchall()
+        for borrower_id, equipment_id in expired_disputes:
+            owner_id = connection.execute(
+                "SELECT owner_id FROM equipment WHERE id = ?", (equipment_id,)
+            ).fetchone()[0]
+            message = "The damage review deadline expired. The charge was cancelled and the deposit is eligible for refund."
+            add_notification(connection, borrower_id, message, url_for("my_rentals"))
+            add_notification(connection, owner_id, message, url_for("owner_requests"))
+
         connection.commit()
 
     except Exception:
@@ -747,7 +769,9 @@ def admin_dashboard():
             borrowing_requests.damage_report,
             borrowing_requests.damage_dispute_reason,
             borrowing_requests.damage_charge,
-            equipment.deposit
+            equipment.deposit,
+            equipment.owner_id,
+            borrowing_requests.borrower_id
         FROM borrowing_requests
         JOIN equipment ON borrowing_requests.equipment_id = equipment.id
         JOIN users AS borrower ON borrowing_requests.borrower_id = borrower.id
@@ -756,6 +780,34 @@ def admin_dashboard():
         ORDER BY borrowing_requests.damage_reported_at
         """
     ).fetchall()
+    stalled_rentals = connection.execute(
+        """
+        SELECT br.id, e.item_name, borrower.name, owner.name, br.end_date,
+               CASE WHEN br.awaiting_handover = 1 THEN 'Handover missing'
+                    ELSE 'Return overdue' END
+        FROM borrowing_requests AS br
+        JOIN equipment AS e ON e.id = br.equipment_id
+        JOIN users AS borrower ON borrower.id = br.borrower_id
+        JOIN users AS owner ON owner.id = e.owner_id
+        WHERE (br.status = 'Approved' AND br.payment_status = 'Paid'
+               AND br.awaiting_handover = 1
+               AND date(br.end_date) < date('now', '+8 hours'))
+           OR (br.status = 'Overdue'
+               AND date(br.end_date, '+7 days') <= date('now', '+8 hours'))
+        ORDER BY br.end_date, br.id
+        """
+    ).fetchall()
+    dispute_photos = {}
+    for rental_id, photo_id, stage in connection.execute(
+        """
+        SELECT photo.borrowing_request_id, photo.id, photo.stage
+        FROM rental_condition_photos AS photo
+        JOIN borrowing_requests AS rental ON rental.id = photo.borrowing_request_id
+        WHERE rental.damage_dispute_status = 'Pending'
+        ORDER BY photo.id
+        """
+    ):
+        dispute_photos.setdefault(rental_id, []).append((photo_id, stage))
     connection.close()
 
     return render_template(
@@ -763,6 +815,9 @@ def admin_dashboard():
         users=users,
         listings=listings,
         disputes=disputes,
+        dispute_photos=dispute_photos,
+        stalled_rentals=stalled_rentals,
+        administrator_id=session["user_id"],
     )
 
 
@@ -1923,6 +1978,15 @@ or datetime.fromisoformat(rental[3]) <= china_now()
     methods=["POST"]
 )
 def upload_pickup_inspection_photo(request_id):
+    return upload_inspection_photo(request_id, "pickup")
+
+
+@app.route("/rentals/<int:request_id>/return-photo", methods=["POST"])
+def upload_return_inspection_photo(request_id):
+    return upload_inspection_photo(request_id, "return")
+
+
+def upload_inspection_photo(request_id, stage):
 
     if "user_id" not in session:
         return redirect(url_for("login"))
@@ -1982,52 +2046,40 @@ def upload_pickup_inspection_photo(request_id):
     try:
         connection.execute("BEGIN IMMEDIATE")
 
-        # Check that this borrower has a confirmed meetup
-        rental = connection.execute(
-            """
-            SELECT id
-            FROM borrowing_requests
-            WHERE id = ?
-              AND borrower_id = ?
-              AND status = 'Pending'
-
-              AND meetup_status = 'Confirmed'
-              AND meetup_at IS NOT NULL
-              AND meetup_at <= ?
-            """,
-
-(
-    request_id,
-    session["user_id"],
-    china_now().strftime("%Y-%m-%dT%H:%M")
-)
-
-        ).fetchone()
-
+        if stage == "pickup":
+            rental = connection.execute(
+                """
+                SELECT id FROM borrowing_requests
+                WHERE id = ? AND borrower_id = ? AND status = 'Pending'
+                  AND meetup_status = 'Confirmed' AND meetup_at <= ?
+                """,
+                (request_id, session["user_id"], china_now().strftime("%Y-%m-%dT%H:%M")),
+            ).fetchone()
+            access_message = "Only the borrower with a confirmed meetup can upload pickup inspection photos."
+        else:
+            rental = connection.execute(
+                """
+                SELECT br.id FROM borrowing_requests AS br
+                JOIN equipment AS e ON e.id = br.equipment_id
+                WHERE br.id = ? AND e.owner_id = ?
+                  AND br.status = 'Completed' AND br.damage_status = 'Not Checked'
+                """,
+                (request_id, session["user_id"]),
+            ).fetchone()
+            access_message = "Only the owner can upload return photos before recording the equipment condition."
 
         if rental is None:
-            return error_response(
-                "Only the borrower with a confirmed meetup "
-                "can upload pickup inspection photos.",
-                403
-            )
+            return error_response(access_message, 403)
 
-        # Allow at most five pickup photos
         photo_count = connection.execute(
             """
-            SELECT COUNT(*)
-            FROM rental_condition_photos
-            WHERE borrowing_request_id = ?
-              AND stage = 'pickup'
+            SELECT COUNT(*) FROM rental_condition_photos
+            WHERE borrowing_request_id = ? AND stage = ?
             """,
-            (request_id,)
+            (request_id, stage),
         ).fetchone()[0]
-
         if photo_count >= 5:
-            return error_response(
-                "Maximum of five pickup photos allowed.",
-                400
-            )
+            return error_response(f"Maximum of five {stage} photos allowed.", 400)
 
         # Save outside the public static folder
         folder = os.path.join(
@@ -2053,11 +2105,12 @@ def upload_pickup_inspection_photo(request_id):
                     stage,
                     image_path
                 )
-            VALUES (?, ?, 'pickup', ?)
+            VALUES (?, ?, ?, ?)
             """,
             (
                 request_id,
                 session["user_id"],
+                stage,
                 filename
             )
         )
@@ -2075,7 +2128,7 @@ def upload_pickup_inspection_photo(request_id):
     finally:
         connection.close()
 
-    return redirect(url_for("my_rentals"))
+    return redirect(url_for("my_rentals" if stage == "pickup" else "owner_requests"))
 
 # =====================================================
 # VIEW EQUIPMENT INSPECTION PHOTO SECURELY
@@ -2091,8 +2144,6 @@ def view_inspection_photo(photo_id):
     connection = connect_database(application.DATABASE)
 
     try:
-        # Only the borrower or equipment owner can view
-        # photographs belonging to their rental.
         photo = connection.execute(
             """
             SELECT rental_condition_photos.image_path
@@ -2109,12 +2160,14 @@ def view_inspection_photo(photo_id):
               AND (
                   borrowing_requests.borrower_id = ?
                   OR equipment.owner_id = ?
+                  OR (? AND borrowing_requests.damage_dispute_status = 'Pending')
               )
             """,
             (
                 photo_id,
                 session["user_id"],
-                session["user_id"]
+                session["user_id"],
+                session.get("user_role") == "admin",
             )
         ).fetchone()
 
@@ -2315,10 +2368,10 @@ def reject_request(request_id):
             UPDATE borrowing_requests
             SET status = 'Rejected',
                 payment_status = CASE
-                    WHEN payment_status = 'Paid' THEN 'Refunded'
+                    WHEN payment_status = 'Paid' THEN 'Refund Declared'
                     ELSE payment_status END,
                 deposit_status = CASE
-                    WHEN deposit_status = 'Held' THEN 'Refunded'
+                    WHEN deposit_status = 'Held' THEN 'Refund Declared'
                     ELSE deposit_status END
             WHERE id = ? AND status = 'Pending'
               AND payment_status = ? AND deposit_status = ?
@@ -2330,9 +2383,9 @@ def reject_request(request_id):
 
         note = f"Your request for {item_name} was rejected."
         if payment_status == "Paid":
-            note += " Your demo rental payment was marked refunded."
+            note += " Your demo rental payment was reported refunded. Confirm receipt in My Rentals."
         if deposit_status == "Held":
-            note += " Your demo deposit was marked refunded."
+            note += " Your demo deposit was reported refunded. Confirm receipt in My Rentals."
         add_notification(connection, borrower_id, note, url_for("my_rentals"))
         connection.commit()
     finally:
@@ -2350,6 +2403,41 @@ def reject_request(request_id):
 # =====================================================
 # MY RENTALS
 # =====================================================
+
+@app.route("/rentals/<int:request_id>/cancel", methods=["POST"])
+def cancel_unpaid_rental(request_id):
+    borrower_id = session.get("user_id")
+    if borrower_id is None:
+        return redirect(url_for("login"))
+
+    connection = connect_database(application.DATABASE)
+    try:
+        cancelled = connection.execute(
+            """
+            UPDATE borrowing_requests
+            SET status = 'Cancelled'
+            WHERE id = ? AND borrower_id = ? AND status = 'Pending'
+              AND payment_status = 'Unpaid' AND deposit_status = 'Pending'
+            RETURNING equipment_id
+            """,
+            (request_id, borrower_id),
+        ).fetchall()
+        if not cancelled:
+            return error_response("No unpaid pending rental can be cancelled.", 409)
+
+        owner_id, item_name = connection.execute(
+            "SELECT owner_id, item_name FROM equipment WHERE id = ?", cancelled[0]
+        ).fetchone()
+        add_notification(
+            connection, owner_id, f"The borrower cancelled the request for {item_name}.",
+            url_for("owner_requests"),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    return redirect(url_for("my_rentals"))
+
 
 @app.route("/my-rentals")
 def my_rentals():
@@ -3216,7 +3304,8 @@ borrowing_requests.meetup_owner_verified_at,
 borrowing_requests.meetup_borrower_verified_at,
 borrowing_requests.awaiting_handover,
 borrowing_requests.borrower_ready_at,
-borrowing_requests.handed_over_at
+borrowing_requests.handed_over_at,
+borrowing_requests.late_fee_status
 
 FROM borrowing_requests
 
@@ -3509,9 +3598,10 @@ def delete_account():
               AND (
                   br.status IN ('Pending', 'Approved', 'Overdue')
                   OR br.damage_dispute_status = 'Pending'
-                  OR br.deposit_status = 'Held'
+                  OR br.deposit_status IN ('Held', 'Refund Declared', 'Settlement Refund Declared')
+                  OR br.payment_status = 'Refund Declared'
                   OR (COALESCE(br.late_fee, 0) > 0
-                      AND br.late_fee_status = 'Unpaid')
+                      AND br.late_fee_status IN ('Unpaid', 'Declared'))
               )
             LIMIT 1
             """,
@@ -4324,6 +4414,10 @@ def qr_payment_confirm(token):
             payment_success=True
         )
 
+    if rental[3] == "Declared":
+        connection.close()
+        return render_template("qr_payment_confirm.html", rental=rental, declaration_pending=True)
+
     if request.method == "POST":
         inspection_approved = (
             rental[2] == "Pending"
@@ -4348,7 +4442,7 @@ def qr_payment_confirm(token):
         cursor = connection.execute(
             """
             UPDATE borrowing_requests
-            SET payment_status = 'Paid'
+            SET payment_status = 'Declared'
             WHERE id = ?
               AND borrower_id = ?
               AND payment_status = 'Unpaid'
@@ -4376,7 +4470,7 @@ def qr_payment_confirm(token):
         add_notification(
             connection,
             rental[7],
-            f"{rental[8]} paid for the rental of {rental[5]}.",
+            f"{rental[8]} reported a simulated rental payment for {rental[5]}. Confirm receipt in Requests.",
             url_for("owner_requests")
         )
 
@@ -4386,7 +4480,7 @@ def qr_payment_confirm(token):
         return render_template(
             "qr_payment_confirm.html",
             rental=rental,
-            payment_success=True
+            declaration_pending=True
         )
 
     connection.close()
@@ -4396,6 +4490,41 @@ def qr_payment_confirm(token):
         rental=rental,
         payment_success=False
     )
+
+
+@app.route("/requests/<int:request_id>/confirm-rental-payment", methods=["POST"])
+def confirm_rental_payment_receipt(request_id):
+    owner_id = session.get("user_id")
+    if owner_id is None:
+        return redirect(url_for("login"))
+
+    connection = connect_database(application.DATABASE)
+    try:
+        confirmed = connection.execute(
+            """
+            UPDATE borrowing_requests
+            SET payment_status = 'Paid'
+            WHERE id = ? AND borrower_id <> ?
+              AND equipment_id IN (SELECT id FROM equipment WHERE owner_id = ?)
+              AND payment_status = 'Declared'
+              AND status IN ('Pending', 'Approved', 'Overdue')
+              AND inspection_rejected_at IS NULL
+            RETURNING borrower_id
+            """,
+            (request_id, owner_id, owner_id),
+        ).fetchall()
+        if not confirmed:
+            return error_response("No rental payment is awaiting your confirmation.", 409)
+        add_notification(
+            connection, confirmed[0][0],
+            "The owner confirmed receipt of your simulated rental payment.",
+            url_for("my_rentals"),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    return redirect(url_for("owner_requests"))
 
 
 # =====================================================
@@ -4444,14 +4573,14 @@ def pay_late_fee(request_id):
             "There is no late fee to pay.", 400
         )
 
-    if rental[3] == "Paid":
+    if rental[3] in {"Declared", "Paid"}:
         connection.close()
         return redirect(url_for("my_rentals"))
 
     cursor = connection.execute(
         """
         UPDATE borrowing_requests
-        SET late_fee_status = 'Paid'
+        SET late_fee_status = 'Declared'
         WHERE id = ?
           AND borrower_id = ?
           AND status = 'Completed'
@@ -4472,9 +4601,80 @@ def pay_late_fee(request_id):
     return redirect(url_for("my_rentals"))
 
 
+@app.route("/requests/<int:request_id>/confirm-late-fee", methods=["POST"])
+def confirm_late_fee_receipt(request_id):
+    owner_id = session.get("user_id")
+    if owner_id is None:
+        return redirect(url_for("login"))
+
+    connection = connect_database(application.DATABASE)
+    try:
+        confirmed = connection.execute(
+            """
+            UPDATE borrowing_requests
+            SET late_fee_status = 'Paid'
+            WHERE id = ? AND borrower_id <> ?
+              AND equipment_id IN (SELECT id FROM equipment WHERE owner_id = ?)
+              AND status = 'Completed' AND late_fee > 0
+              AND late_fee_status = 'Declared'
+            RETURNING borrower_id
+            """,
+            (request_id, owner_id, owner_id),
+        ).fetchall()
+        if not confirmed:
+            return error_response("No late fee is awaiting your confirmation.", 409)
+        add_notification(
+            connection, confirmed[0][0],
+            "The owner confirmed receipt of your simulated late fee.",
+            url_for("my_rentals"),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    return redirect(url_for("owner_requests"))
+
+
 # =====================================================
 # CONFIRM DEPOSIT
 # =====================================================
+
+@app.route("/rentals/<int:request_id>/report-deposit", methods=["POST"])
+def report_deposit(request_id):
+    borrower_id = session.get("user_id")
+    if borrower_id is None:
+        return redirect(url_for("login"))
+
+    connection = connect_database(application.DATABASE)
+    try:
+        reported = connection.execute(
+            """
+            UPDATE borrowing_requests
+            SET deposit_status = 'Declared'
+            WHERE id = ? AND borrower_id = ? AND status = 'Pending'
+              AND payment_status = 'Paid' AND deposit_status = 'Pending'
+              AND equipment_id IN (
+                  SELECT id FROM equipment WHERE deposit > 0 AND owner_id <> ?
+              )
+            RETURNING equipment_id
+            """,
+            (request_id, borrower_id, borrower_id),
+        ).fetchall()
+        if not reported:
+            return error_response("No deposit can be reported for this rental.", 409)
+        owner_id = connection.execute(
+            "SELECT owner_id FROM equipment WHERE id = ?", reported[0]
+        ).fetchone()[0]
+        add_notification(
+            connection, owner_id, "The borrower reported a simulated deposit.",
+            url_for("owner_requests"),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    return redirect(url_for("my_rentals"))
+
 
 @app.route("/confirm-deposit/<int:request_id>", methods=["POST"])
 def confirm_deposit(request_id):
@@ -4518,10 +4718,10 @@ def confirm_deposit(request_id):
             400
         )
 
-    if rental[3] != "Pending":
+    if rental[3] != "Declared":
         connection.close()
         return error_response(
-            "This deposit is no longer pending.", 409
+            "No reported deposit is awaiting confirmation.", 409
         )
 
     cursor = connection.execute(
@@ -4531,7 +4731,7 @@ def confirm_deposit(request_id):
         WHERE id = ?
           AND status = 'Pending'
           AND payment_status = 'Paid'
-          AND deposit_status = 'Pending'
+          AND deposit_status = 'Declared'
         """,
         (request_id,)
     )
@@ -4539,7 +4739,7 @@ def confirm_deposit(request_id):
     if cursor.rowcount != 1:
         connection.close()
         return error_response(
-            "This deposit is no longer pending.", 409
+            "No reported deposit is awaiting confirmation.", 409
         )
 
     connection.commit()
@@ -4790,6 +4990,7 @@ def dispute_damage_report(request_id):
         """
         UPDATE borrowing_requests
         SET damage_dispute_status = 'Pending',
+            damage_disputed_at = CURRENT_TIMESTAMP,
             damage_dispute_reason = ?
         WHERE id = ?
           AND borrower_id = ?
@@ -4867,7 +5068,8 @@ def resolve_damage_dispute(request_id):
             borrowing_requests.damage_dispute_status,
             equipment.deposit,
             borrowing_requests.borrower_id,
-            equipment.item_name
+            equipment.item_name,
+            borrowing_requests.damage_charge
         FROM borrowing_requests
         JOIN equipment
             ON borrowing_requests.equipment_id = equipment.id
@@ -4884,6 +5086,7 @@ def resolve_damage_dispute(request_id):
 
     is_administrator = (
         session.get("user_role") == "admin"
+        and session["user_id"] not in (rental[0], rental[6])
     )
 
     if (
@@ -4893,6 +5096,12 @@ def resolve_damage_dispute(request_id):
         connection.close()
         return error_response(
             "You cannot resolve this damage dispute.", 403
+        )
+
+    if resolution == "uphold" and not is_administrator:
+        connection.close()
+        return error_response(
+            "An independent administrator must uphold a disputed charge.", 403
         )
 
     if (
@@ -4931,6 +5140,12 @@ def resolve_damage_dispute(request_id):
                 400
             )
 
+        if not is_administrator and damage_charge >= float(rental[8] or 0):
+            connection.close()
+            return error_response(
+                "The owner can only lower or cancel a disputed charge.", 400
+            )
+
         resolution_status = "Revised"
 
         cursor = connection.execute(
@@ -4944,6 +5159,8 @@ def resolve_damage_dispute(request_id):
               AND deposit_status = 'Held'
               AND damage_status = 'Damaged'
               AND damage_dispute_status = 'Pending'
+              AND (damage_disputed_at IS NULL OR
+                   datetime(damage_disputed_at, '+48 hours') > datetime('now'))
             """,
             (
                 damage_charge,
@@ -4972,6 +5189,8 @@ def resolve_damage_dispute(request_id):
                   AND deposit_status = 'Held'
                   AND damage_status = 'Damaged'
                   AND damage_dispute_status = 'Pending'
+              AND (damage_disputed_at IS NULL OR
+                   datetime(damage_disputed_at, '+48 hours') > datetime('now'))
                 """,
                 (
                     resolution_status,
@@ -4991,6 +5210,8 @@ def resolve_damage_dispute(request_id):
                   AND deposit_status = 'Held'
                   AND damage_status = 'Damaged'
                   AND damage_dispute_status = 'Pending'
+              AND (damage_disputed_at IS NULL OR
+                   datetime(damage_disputed_at, '+48 hours') > datetime('now'))
                 """,
                 (
                     resolution_status,
@@ -5103,7 +5324,7 @@ def refund_deposit(request_id):
     cursor = connection.execute(
         """
         UPDATE borrowing_requests
-        SET deposit_status = 'Refunded'
+        SET deposit_status = 'Refund Declared'
         WHERE id = ?
           AND status = 'Completed'
           AND deposit_status = 'Held'
@@ -5127,6 +5348,13 @@ def refund_deposit(request_id):
         )
 
 
+    borrower_id = connection.execute(
+        "SELECT borrower_id FROM borrowing_requests WHERE id = ?", (request_id,)
+    ).fetchone()[0]
+    add_notification(
+        connection, borrower_id, "The owner reported a simulated deposit refund.",
+        url_for("my_rentals"),
+    )
     connection.commit()
     connection.close()
 
@@ -5141,6 +5369,46 @@ def refund_deposit(request_id):
                 # =====================================================
                 # SETTLE DAMAGE
                 # =====================================================
+
+@app.route("/rentals/<int:request_id>/confirm-refund", methods=["POST"])
+def confirm_refund_receipt(request_id):
+    borrower_id = session.get("user_id")
+    if borrower_id is None:
+        return redirect(url_for("login"))
+
+    connection = connect_database(application.DATABASE)
+    try:
+        confirmed = connection.execute(
+            """
+            UPDATE borrowing_requests
+            SET payment_status = CASE WHEN payment_status = 'Refund Declared'
+                                      THEN 'Refunded' ELSE payment_status END,
+                deposit_status = CASE deposit_status
+                    WHEN 'Refund Declared' THEN 'Refunded'
+                    WHEN 'Settlement Refund Declared' THEN 'Settled'
+                    ELSE deposit_status END
+            WHERE id = ? AND borrower_id = ? AND status IN ('Rejected', 'Completed')
+              AND (payment_status = 'Refund Declared' OR deposit_status IN ('Refund Declared', 'Settlement Refund Declared'))
+              AND equipment_id IN (SELECT id FROM equipment WHERE owner_id <> ?)
+            RETURNING equipment_id
+            """,
+            (request_id, borrower_id, borrower_id),
+        ).fetchall()
+        if not confirmed:
+            return error_response("No refund is awaiting your confirmation.", 409)
+        owner_id = connection.execute(
+            "SELECT owner_id FROM equipment WHERE id = ?", confirmed[0]
+        ).fetchone()[0]
+        add_notification(
+            connection, owner_id, "The borrower confirmed receipt of the simulated refund.",
+            url_for("owner_requests"),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    return redirect(url_for("my_rentals"))
+
 
 @app.route("/settle-damage/<int:request_id>", methods=["POST"])
 def settle_damage(request_id):
@@ -5224,7 +5492,11 @@ def settle_damage(request_id):
     cursor = connection.execute(
         """
         UPDATE borrowing_requests
-        SET deposit_status = 'Settled'
+        SET deposit_status = CASE
+            WHEN (SELECT deposit FROM equipment WHERE id = equipment_id) > COALESCE(damage_charge, 0)
+                THEN 'Settlement Refund Declared'
+            ELSE 'Settled'
+        END
         WHERE id = ?
           AND status = 'Completed'
           AND deposit_status = 'Held'

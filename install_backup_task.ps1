@@ -1,6 +1,7 @@
 $projectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $pythonPath = Join-Path $projectRoot ".venv\Scripts\python.exe"
 $backupScript = Join-Path $projectRoot "database_backup.py"
+$photoDirectory = Join-Path $projectRoot "instance\inspection_photos"
 $taskName = "CampusShare Daily Database Backup"
 $taskUser = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 
@@ -17,12 +18,13 @@ $startBoundary = $startTime.ToString("s")
 $escapedPythonPath = [System.Security.SecurityElement]::Escape($pythonPath)
 $escapedBackupScript = [System.Security.SecurityElement]::Escape($backupScript)
 $escapedProjectRoot = [System.Security.SecurityElement]::Escape($projectRoot)
+$escapedPhotoDirectory = [System.Security.SecurityElement]::Escape($photoDirectory)
 $escapedTaskUser = [System.Security.SecurityElement]::Escape($taskUser)
 $taskXml = @"
 <?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Description>Creates a daily SQLite backup for CampusShare.</Description>
+    <Description>Creates a daily SQLite and inspection-evidence backup for CampusShare.</Description>
   </RegistrationInfo>
   <Triggers>
     <CalendarTrigger>
@@ -49,7 +51,7 @@ $taskXml = @"
   <Actions Context="Author">
     <Exec>
       <Command>$escapedPythonPath</Command>
-      <Arguments>"$escapedBackupScript"</Arguments>
+      <Arguments>"$escapedBackupScript" --inspection-photos "$escapedPhotoDirectory"</Arguments>
       <WorkingDirectory>$escapedProjectRoot</WorkingDirectory>
     </Exec>
   </Actions>

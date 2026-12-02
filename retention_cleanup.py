@@ -64,9 +64,10 @@ def cleanup_database(database_path, *, apply=False, now=None):
                 WHERE br.status IN ('Completed', 'Rejected', 'Cancelled')
                   AND date(br.end_date) < date(?, '-30 days')
                   AND br.damage_dispute_status != 'Pending'
-                  AND br.deposit_status != 'Held'
+                  AND br.deposit_status NOT IN ('Held', 'Refund Declared', 'Settlement Refund Declared')
+                  AND br.payment_status != 'Refund Declared'
                   AND NOT (COALESCE(br.late_fee, 0) > 0
-                           AND br.late_fee_status = 'Unpaid')
+                           AND br.late_fee_status IN ('Unpaid', 'Declared'))
             )
         """, (timestamp,))
         # Redact sensitive free-text data, retaining primary keys, financial
@@ -79,9 +80,10 @@ def cleanup_database(database_path, *, apply=False, now=None):
             WHERE status IN ('Completed', 'Rejected', 'Cancelled')
               AND date(end_date) < date(?, '-24 months')
               AND damage_dispute_status != 'Pending'
-              AND deposit_status != 'Held'
+              AND deposit_status NOT IN ('Held', 'Refund Declared', 'Settlement Refund Declared')
+              AND payment_status != 'Refund Declared'
               AND NOT (COALESCE(late_fee, 0) > 0
-                       AND late_fee_status = 'Unpaid')
+                       AND late_fee_status IN ('Unpaid', 'Declared'))
               AND (
                   COALESCE(damage_report, '') != ''
                   OR COALESCE(damage_dispute_reason, '') != ''

@@ -73,6 +73,20 @@
                 {{ request[1] }}
             </h2>
 
+{% if request[6] == "Declared" %}
+<form method="post" action="{{ url_for('confirm_rental_payment_receipt', request_id=request[0]) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="dashboard-main-button">Confirm simulated rental payment receipt</button>
+</form>
+{% endif %}
+
+{% if request[31] == "Declared" %}
+<form method="post" action="{{ url_for('confirm_late_fee_receipt', request_id=request[0]) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="dashboard-main-button">Confirm simulated late fee receipt</button>
+</form>
+{% endif %}
+
 <!-- OWNER INSPECTION PHOTO GALLERY -->
 
 {% set inspection_photos = photos_by_request.get(request[0], []) %}
@@ -236,8 +250,7 @@
         required
         style="width: 100%; padding: 10px; margin-bottom: 10px;"
     >
-        <option value="uphold">Uphold current charge</option>
-        <option value="revise">Revise charge</option>
+        <option value="revise">Lower charge</option>
         <option value="cancel">Cancel charge</option>
     </select>
     <label for="revised-damage-charge-{{ request[0] }}">Revised charge (used only when revising)</label>
@@ -262,7 +275,7 @@
 </p>
 {% endif %}
 {% endif %}
-{% if request[10] == "Damaged" and request[7] == "Settled" %}
+{% if request[10] == "Damaged" and request[7] in ("Settled", "Settlement Refund Declared") %}
 
 {% set refund_amount = (request[8] or 0) - (request[12] or 0) %}
 
@@ -277,7 +290,7 @@
 </p>
 
 <p>
-    ✅ Damage settlement completed.
+    {{ "Damage settlement completed." if request[7] == "Settled" else "Waiting for the borrower to confirm the refund." }}
 </p>
 
 {% endif %}
@@ -321,7 +334,7 @@
             </div>
 {% if request[5] == "Pending"
     and request[6] == "Paid"
-    and request[7] == "Pending" %}
+    and request[7] == "Declared" %}
 
 <form
     method="POST"
@@ -701,6 +714,16 @@
 <p>
     ✅ Rental completed and equipment returned.
 </p>
+
+{% if request[10] == "Not Checked" %}
+<form method="post" enctype="multipart/form-data" action="{{ url_for('upload_return_inspection_photo', request_id=request[0]) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <label for="return-photo-{{ request[0] }}">Return inspection photo</label>
+    <input id="return-photo-{{ request[0] }}" type="file" name="inspection_photo" accept="image/jpeg,image/png,image/webp" required>
+    <button type="submit" class="secondary-button">Upload return photo</button>
+</form>
+{% endif %}
+
 {% if request[14] %}
 <p>⭐ You have reviewed the borrower.</p>
 {% else %}

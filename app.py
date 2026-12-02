@@ -503,6 +503,8 @@ def init_db():
                 "damage_dispute_status":
                     "TEXT NOT NULL DEFAULT 'Not Disputed'",
 
+                "damage_disputed_at": "TEXT",
+
                 "damage_dispute_reason":
                     "TEXT NOT NULL DEFAULT ''",
 
@@ -529,6 +531,15 @@ def init_db():
         # =============================================
         # EQUIPMENT INSPECTION PHOTOS
         # =============================================
+
+        connection.execute(
+            """
+            UPDATE borrowing_requests
+            SET damage_disputed_at = CURRENT_TIMESTAMP
+            WHERE damage_dispute_status = 'Pending'
+              AND damage_disputed_at IS NULL
+            """
+        )
 
         connection.execute("""
             CREATE TABLE IF NOT EXISTS rental_condition_photos (

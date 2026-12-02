@@ -301,7 +301,7 @@ All foreign keys are enforced (NFR-REL-01, tests). `add_missing_columns` adds ne
 
 | Field | Values |
 |---|---|
-| Request `status` | Pending, Approved, Rejected, Cancelled, Overdue, Completed |
+| Request `status` | Pending, Approved, Rejected, Cancelled, Overdue, Completed, Lost |
 | `payment_status` | Unpaid, Declared, Paid, Refund Declared, Refunded |
 | `deposit_status` | Pending, Declared, Held, Refund Declared, Refunded, Settlement Refund Declared, Settled |
 | `meetup_status` | Not Scheduled, Proposed, Confirmed |
@@ -309,7 +309,7 @@ All foreign keys are enforced (NFR-REL-01, tests). `add_missing_columns` adds ne
 | `damage_dispute_status` | Not Disputed, Pending, Upheld, Revised, Cancelled |
 | `late_fee_status` | Unpaid, Declared, Paid |
 
-The request `status` holds six values. The finer stages of a rental are held in the other columns, so a rental's stage is the combination of columns, not one field.
+The request `status` holds seven values. The finer stages of a rental are held in the other columns, so a rental's stage is the combination of columns, not one field.
 
 **Files outside the database.** Listing photos are in `static/uploads/` and are public. Pickup condition photos are in `instance/inspection_photos/` and are served only by `/inspection-photos/<id>` to the borrower and owner, or to an administrator while the dispute is pending, with `Cache-Control: private, no-store`. Backups go to `backups/`.
 
@@ -390,6 +390,9 @@ stateDiagram-v2
     Approved --> Overdue: end date and time passed
     Approved --> Completed: owner marks returned after handover
     Overdue --> Completed: owner marks returned, late fee applied
+    Overdue --> Lost: independent administrator decides after review
+    Overdue --> Approved: administrator extends return date
+    Lost --> [*]: any remaining simulated refund confirmed
     Pending --> Cancelled: borrower cancels before payment
     Cancelled --> [*]
     Rejected --> [*]
@@ -408,10 +411,12 @@ stateDiagram-v2
 | Proposed meetup | Owner proposes through `schedule-meetup`; borrower confirms through `confirm-meetup` | No automatic timeout or notification on expiry |
 | Inspection and payment | Owner uploads pickup evidence; both parties verify; borrower records simulated rental payment; owner records deposit as Held | A party can stall; rejection after payment records the fee refund and records a refund awaiting borrower confirmation for a Held deposit |
 | Approved, awaiting handover | Borrower marks ready; owner confirms handover | Unhanded rentals do not enter Overdue |
-| Active or Overdue | Owner records return through `/requests/<id>/complete`; overdue marking requires handover and an elapsed due time | Lost or unreturned equipment has no terminal outcome |
+| Active or Overdue | Owner records return through `/requests/<id>/complete`; overdue marking requires handover and an elapsed due time | An unreturned rental can enter administrator review and close as Lost |
 | Completed, settling | Borrower may report a late-fee payment or dispute damage. The owner initiates settlement and deposit refund manually after applicable checks | No automatic refund or escalation when the owner stops acting |
 
-The scheduled reminder job cancels eligible unpaid requests and notifies both parties. Expiry uses the UTC+8 start time for hourly rentals and the start date for daily rentals. The administrator dashboard flags paid rentals with missing handover after their end date and returns at least seven calendar days overdue. How the administrator closes lost-item cases remains open.
+The scheduled reminder job cancels eligible unpaid requests and notifies both parties. Expiry uses the UTC+8 start time for hourly rentals and the start date for daily rentals. The administrator dashboard flags paid rentals with missing handover after their end date and returns at least seven calendar days overdue. At seven calendar days overdue in UTC+8, the first app request opens an unreturned-item review, records a 48-hour response deadline, and notifies both students. Opening the review leaves any Held deposit unchanged.
+
+**Unreturned-item decisions.** Both students can submit or update a private text statement during the 48-hour window. An independent administrator can see both statements and record a reasoned decision after the deadline. The administrator can extend the due date within availability, close a return the owner has recorded, or mark an overdue rental Lost. A simulated loss charge cannot exceed the held deposit. The owner reports any remaining refund and the borrower confirms receipt. An insufficient-evidence case stays open. An extension can lead to a fresh review if the new date becomes overdue by seven days.
 
 **Dispute authority.** The owner may cancel or lower a charge. Only an administrator who is neither party to the rental can uphold it. The owner and borrower retain photo access; administrators can open evidence while the dispute is pending. The owner can upload private return photos after recording the return and before recording the condition. The first request at or after 48 hours from filing cancels an unresolved charge and notifies both parties. The owner still records the deposit refund. Existing pending disputes without a filing timestamp receive a fresh review window on upgrade.
 
@@ -503,7 +508,7 @@ The reference for these checks is commit `9c463d3b13345e421a805fa6f7fc832863be76
 |---|---|
 | Every route in Appendix A belongs to one component in 4.2 | Appendix A is the route inventory; route paths are defined in `campusshare_routes.py`. |
 | Every table in 4.3 has an owning component in 4.6 and a row in 4.7 | Ten tables in `init_db`; all appear in 4.7 |
-| Status values in 4.3, the state machine in 4.4.4, and the SRS are the same | Six request statuses; payment and settlement fields carry additional lifecycle state (4.4.4). |
+| Status values in 4.3, the state machine in 4.4.4, and the SRS are the same | Seven request statuses; payment and settlement fields carry additional lifecycle state (4.4.4). |
 | The workflow in 4.4.2 matches the SRS | See 4.4.2 and the verification evidence in the SRS. |
 | Traceability identifies evidence and known gaps | 107 requirements have design mappings. Status totals are 67 Met, 19 Partial, 21 Unverified. |
 
@@ -891,6 +896,9 @@ Access: **Public** = no login; **Login** = any logged-in user; **Owner**, **Borr
 | `/equipment/<id>` | GET | Public | Detail page |
 | `/request-equipment/<id>` | POST | Login | Request an item |
 | `/requests` | GET | Login | Requests on own listings |
+| `/rentals/<id>/unreturned-evidence` | POST | Owner or borrower | Submit a private statement before the response deadline |
+| `/admin/rentals/<id>/unreturned-decision` | POST | Independent administrator | Record a decision and reason after the response deadline |
+| `/requests/<id>/report-loss-refund` | POST | Owner | Report the remaining simulated deposit refund after a Lost decision |
 | `/rentals/<id>/cancel` | POST | Borrower | Cancel a Pending request before payment or deposit |
 | `/my-rentals` | GET | Login | Own borrowing requests |
 | `/requests/<id>/reject` | POST | Owner | Reject while Pending, refund if paid |

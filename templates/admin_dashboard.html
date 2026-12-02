@@ -60,8 +60,36 @@
 
         <section>
             <h2>Stalled rentals for review</h2>
-            {% for rental_id, item, borrower, owner, end_date, reason in stalled_rentals %}
-                <p><strong>#{{ rental_id }} {{ item }}</strong> · {{ reason }} · ends {{ end_date }} · borrower {{ borrower }} · owner {{ owner }}</p>
+            {% for rental_id, item, borrower, owner, end_date, review_deadline, reason in stalled_rentals %}
+                <p><strong>#{{ rental_id }} {{ item }}</strong> · {{ reason }} · ends {{ end_date }} · borrower {{ borrower }} · owner {{ owner }}{% if review_deadline %} · response deadline {{ review_deadline }} UTC{% endif %}</p>
+                {% set review = open_reviews.get(rental_id) %}
+                {% if review %}
+                    <p><strong>Owner evidence</strong> {{ review[1] or "None submitted" }}</p>
+                    <p><strong>Borrower evidence</strong> {{ review[2] or "None submitted" }}</p>
+                    {% if review[3] %}
+                        <form method="post" action="{{ url_for('decide_unreturned_rental', request_id=rental_id) }}">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <label for="decision-{{ rental_id }}">Decision</label>
+                            <select name="decision" id="decision-{{ rental_id }}" required>
+                                {% if review[0] == "Completed" %}
+                                    <option value="Returned">Close as returned</option>
+                                {% else %}
+                                    <option value="Extended">Extend return date</option>
+                                    <option value="Lost">Mark as lost</option>
+                                {% endif %}
+                            </select>
+                            {% if review[0] != "Completed" %}
+                                <label for="extension-{{ rental_id }}">New return date (extension only)</label>
+                                <input type="date" id="extension-{{ rental_id }}" name="end_date">
+                                <label for="charge-{{ rental_id }}">Simulated loss charge (lost only)</label>
+                                <input type="number" id="charge-{{ rental_id }}" name="loss_charge" min="0" step="0.01" value="0">
+                            {% endif %}
+                            <label for="reason-{{ rental_id }}">Reason</label>
+                            <textarea id="reason-{{ rental_id }}" name="reason" maxlength="1000" required></textarea>
+                            <button type="submit">Record decision</button>
+                        </form>
+                    {% endif %}
+                {% endif %}
             {% else %}
                 <p>No stalled rentals to review.</p>
             {% endfor %}

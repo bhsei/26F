@@ -87,6 +87,12 @@
 </form>
 {% endif %}
 
+{% set review = request[32:] %}
+{% set review_rental_id = request[0] %}
+{% set deposit_status = request[7] %}
+{% set owner_view = true %}
+{% include "unreturned_review.html" %}
+
 <!-- OWNER INSPECTION PHOTO GALLERY -->
 
 {% set inspection_photos = photos_by_request.get(request[0], []) %}

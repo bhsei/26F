@@ -504,6 +504,16 @@ def init_db():
                     "TEXT NOT NULL DEFAULT 'Not Disputed'",
 
                 "damage_disputed_at": "TEXT",
+                "unreturned_review_opened_at": "TEXT",
+                "unreturned_review_deadline": "TEXT",
+                "unreturned_owner_evidence": "TEXT",
+                "unreturned_borrower_evidence": "TEXT",
+                "unreturned_decision": "TEXT",
+                "unreturned_decision_reason": "TEXT",
+                "unreturned_decided_by": "INTEGER",
+                "unreturned_decided_at": "TEXT",
+                "unreturned_loss_charge": "REAL",
+                "unreturned_refund_amount": "REAL",
 
                 "damage_dispute_reason":
                     "TEXT NOT NULL DEFAULT ''",

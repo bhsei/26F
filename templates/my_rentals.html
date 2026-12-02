@@ -163,6 +163,12 @@
                 </form>
             {% endif %}
 
+{% set review = rental[36:] %}
+{% set review_rental_id = rental[0] %}
+{% set deposit_status = rental[7] %}
+{% set owner_view = false %}
+{% include "unreturned_review.html" %}
+
             <!-- MEETUP DETAILS -->
             {% if rental[5] == "Pending"
                   and rental[26] in ["Proposed", "Confirmed"] %}

@@ -1,3 +1,4 @@
+from contextlib import closing
 from datetime import date, datetime, timedelta, timezone
 import io
 
@@ -184,6 +185,37 @@ def mark_overdue_rentals():
                     "Please return it as soon as possible.",
                     url_for("my_rentals"),
                 )
+
+        opened_reviews = connection.execute(
+            """
+            UPDATE borrowing_requests
+            SET unreturned_review_opened_at = CURRENT_TIMESTAMP,
+                unreturned_review_deadline = datetime('now', '+48 hours'),
+                unreturned_owner_evidence = NULL,
+                unreturned_borrower_evidence = NULL,
+                unreturned_decision = NULL,
+                unreturned_decision_reason = NULL,
+                unreturned_decided_by = NULL,
+                unreturned_decided_at = NULL
+            WHERE status = 'Overdue'
+              AND awaiting_handover = 0
+              AND (unreturned_review_opened_at IS NULL OR unreturned_decision = 'Extended')
+              AND date(end_date, '+7 days') <= date('now', '+8 hours')
+            RETURNING borrower_id, equipment_id
+            """
+        ).fetchall()
+
+        for borrower_id, equipment_id in opened_reviews:
+            owner_id, item_name = connection.execute(
+                "SELECT owner_id, item_name FROM equipment WHERE id = ?",
+                (equipment_id,),
+            ).fetchone()
+            message = (
+                f"An administrator review opened for {item_name}, which is "
+                "seven or more days overdue. Both students have 48 hours to respond."
+            )
+            add_notification(connection, borrower_id, message, url_for("my_rentals"))
+            add_notification(connection, owner_id, message, url_for("owner_requests"))
 
         expired_disputes = connection.execute(
             """
@@ -783,6 +815,7 @@ def admin_dashboard():
     stalled_rentals = connection.execute(
         """
         SELECT br.id, e.item_name, borrower.name, owner.name, br.end_date,
+               br.unreturned_review_deadline,
                CASE WHEN br.awaiting_handover = 1 THEN 'Handover missing'
                     ELSE 'Return overdue' END
         FROM borrowing_requests AS br
@@ -792,11 +825,29 @@ def admin_dashboard():
         WHERE (br.status = 'Approved' AND br.payment_status = 'Paid'
                AND br.awaiting_handover = 1
                AND date(br.end_date) < date('now', '+8 hours'))
-           OR (br.status = 'Overdue'
-               AND date(br.end_date, '+7 days') <= date('now', '+8 hours'))
+           OR (br.status IN ('Overdue', 'Completed')
+               AND br.unreturned_review_opened_at IS NOT NULL
+               AND br.unreturned_decision IS NULL)
         ORDER BY br.end_date, br.id
         """
     ).fetchall()
+    open_reviews = {
+        row[0]: row[1:]
+        for row in connection.execute(
+            """
+            SELECT br.id, br.status, br.unreturned_owner_evidence,
+                   br.unreturned_borrower_evidence,
+                   datetime(br.unreturned_review_deadline) <= datetime('now')
+            FROM borrowing_requests AS br
+            JOIN equipment AS e ON e.id = br.equipment_id
+            WHERE br.status IN ('Overdue', 'Completed')
+              AND br.unreturned_review_opened_at IS NOT NULL
+              AND br.unreturned_decision IS NULL
+              AND br.borrower_id <> ? AND e.owner_id <> ?
+            """,
+            (session["user_id"], session["user_id"]),
+        )
+    }
     dispute_photos = {}
     for rental_id, photo_id, stage in connection.execute(
         """
@@ -817,8 +868,162 @@ def admin_dashboard():
         disputes=disputes,
         dispute_photos=dispute_photos,
         stalled_rentals=stalled_rentals,
+        open_reviews=open_reviews,
         administrator_id=session["user_id"],
     )
+
+
+@app.route("/rentals/<int:request_id>/unreturned-evidence", methods=["POST"])
+def submit_unreturned_evidence(request_id):
+    user_id = session.get("user_id")
+    if user_id is None:
+        return redirect(url_for("login"))
+
+    evidence = request.form.get("evidence", "").strip()
+    if not 1 <= len(evidence) <= 2000:
+        return error_response("Enter evidence between 1 and 2,000 characters.", 400)
+
+    with closing(connect_database(application.DATABASE)) as connection, connection:
+        rental = connection.execute(
+            """
+            SELECT br.borrower_id, e.owner_id
+            FROM borrowing_requests AS br
+            JOIN equipment AS e ON e.id = br.equipment_id
+            WHERE br.id = ?
+            """,
+            (request_id,),
+        ).fetchone()
+        if rental is None or user_id not in rental:
+            return error_response("Rental review unavailable.", 404)
+
+        is_owner = user_id == rental[1]
+        updated = connection.execute(
+            """
+            UPDATE borrowing_requests
+            SET unreturned_owner_evidence = CASE WHEN ? THEN ? ELSE unreturned_owner_evidence END,
+                unreturned_borrower_evidence = CASE WHEN ? THEN ? ELSE unreturned_borrower_evidence END
+            WHERE id = ? AND status IN ('Overdue', 'Completed')
+              AND unreturned_decision IS NULL
+              AND datetime(unreturned_review_deadline) > datetime('now')
+            """,
+            (is_owner, evidence, not is_owner, evidence, request_id),
+        )
+        if updated.rowcount != 1:
+            return error_response("The evidence window is closed.", 409)
+
+    return redirect(url_for("owner_requests" if is_owner else "my_rentals"))
+
+
+@app.route("/admin/rentals/<int:request_id>/unreturned-decision", methods=["POST"])
+def decide_unreturned_rental(request_id):
+    access_error = require_admin()
+    if access_error is not None:
+        return access_error
+
+    decision = request.form.get("decision")
+    reason = request.form.get("reason", "").strip()
+    if decision not in {"Extended", "Returned", "Lost"} or not 1 <= len(reason) <= 1000:
+        return error_response("Choose a decision and provide a reason of up to 1,000 characters.", 400)
+
+    with closing(connect_database(application.DATABASE)) as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
+        rental = connection.execute(
+            """
+            SELECT br.status, br.borrower_id, e.owner_id, br.deposit_status,
+                   e.deposit, br.end_date, br.equipment_id, e.available_until
+            FROM borrowing_requests AS br
+            JOIN equipment AS e ON e.id = br.equipment_id
+            WHERE br.id = ? AND br.status IN ('Overdue', 'Completed')
+              AND br.unreturned_decision IS NULL
+              AND datetime(br.unreturned_review_deadline) <= datetime('now')
+            """,
+            (request_id,),
+        ).fetchone()
+        if rental is None:
+            return error_response("No review is ready for a decision.", 409)
+
+        status, borrower_id, owner_id, deposit_status, deposit, end_date, equipment_id, available_until = rental
+        if session["user_id"] in (borrower_id, owner_id):
+            return error_response("An independent administrator must decide this review.", 403)
+        if (decision == "Returned") != (status == "Completed"):
+            return error_response("An owner must record the physical return before closing it as returned.", 409)
+
+        charge = refund = None
+        if decision == "Extended":
+            try:
+                new_end = date.fromisoformat(request.form.get("end_date", ""))
+            except ValueError:
+                return error_response("Enter a valid new return date.", 400)
+            if new_end <= max(china_now().date(), date.fromisoformat(end_date)):
+                return error_response("Choose a future date after the existing return date.", 400)
+            if available_until and new_end > date.fromisoformat(available_until):
+                return error_response("The extension exceeds the listing's availability.", 409)
+            conflict = connection.execute(
+                """
+                SELECT 1 FROM borrowing_requests
+                WHERE equipment_id = ? AND id <> ? AND status IN ('Approved', 'Overdue')
+                  AND date(start_date) <= date(?) AND date(end_date) >= date(?)
+                """,
+                (equipment_id, request_id, new_end.isoformat(), end_date),
+            ).fetchone()
+            if conflict:
+                return error_response("The extension overlaps another approved rental.", 409)
+            end_date = new_end.isoformat()
+            status = "Approved"
+        elif decision == "Lost":
+            charge, error = parse_amount(request.form.get("loss_charge", ""), "Loss charge")
+            held = round(float(deposit or 0), 2) if deposit_status == "Held" else 0
+            if error or charge > held or round(charge, 2) != charge:
+                return error_response(error or "Enter a loss charge in cents within the held deposit.", 400)
+            refund = round(held - charge, 2)
+            if deposit_status == "Held" and refund == 0:
+                deposit_status = "Settled"
+            status = "Lost"
+
+        connection.execute(
+            """
+            UPDATE borrowing_requests
+            SET status = ?, end_date = ?, deposit_status = ?, unreturned_decision = ?,
+                unreturned_decision_reason = ?, unreturned_decided_by = ?,
+                unreturned_decided_at = CURRENT_TIMESTAMP, unreturned_loss_charge = ?,
+                unreturned_refund_amount = ?
+            WHERE id = ?
+            """,
+            (status, end_date, deposit_status, decision, reason, session["user_id"],
+             charge, refund, request_id),
+        )
+        message = f"The administrator closed the unreturned-item review. Decision: {decision}."
+        add_notification(connection, borrower_id, message, url_for("my_rentals"))
+        add_notification(connection, owner_id, message, url_for("owner_requests"))
+
+    return redirect(url_for("admin_dashboard"))
+
+
+@app.route("/requests/<int:request_id>/report-loss-refund", methods=["POST"])
+def report_loss_refund(request_id):
+    owner_id = session.get("user_id")
+    if owner_id is None:
+        return redirect(url_for("login"))
+
+    with closing(connect_database(application.DATABASE)) as connection, connection:
+        borrower = connection.execute(
+            """
+            UPDATE borrowing_requests
+            SET deposit_status = 'Settlement Refund Declared'
+            WHERE id = ? AND status = 'Lost' AND unreturned_decision = 'Lost'
+              AND unreturned_refund_amount > 0 AND deposit_status = 'Held'
+              AND equipment_id IN (SELECT id FROM equipment WHERE owner_id = ?)
+            RETURNING borrower_id
+            """,
+            (request_id, owner_id),
+        ).fetchone()
+        if borrower is None:
+            return error_response("No loss refund is ready to report.", 409)
+        add_notification(
+            connection, borrower[0], "The owner reported your simulated loss refund.",
+            url_for("my_rentals"),
+        )
+    return redirect(url_for("owner_requests"))
 
 
 @app.route("/admin/listings/<int:equipment_id>/remove", methods=["POST"])
@@ -2515,7 +2720,14 @@ borrowing_requests.meetup_borrower_verified_at,
 borrowing_requests.inspection_rejected_at,
 borrowing_requests.awaiting_handover,
 borrowing_requests.borrower_ready_at,
-borrowing_requests.handed_over_at
+borrowing_requests.handed_over_at,
+borrowing_requests.unreturned_review_deadline,
+borrowing_requests.unreturned_decision,
+borrowing_requests.unreturned_decision_reason,
+borrowing_requests.unreturned_loss_charge,
+borrowing_requests.unreturned_refund_amount,
+datetime(borrowing_requests.unreturned_review_deadline) > datetime('now'),
+borrowing_requests.unreturned_borrower_evidence
 
 FROM borrowing_requests
 
@@ -3305,7 +3517,14 @@ borrowing_requests.meetup_borrower_verified_at,
 borrowing_requests.awaiting_handover,
 borrowing_requests.borrower_ready_at,
 borrowing_requests.handed_over_at,
-borrowing_requests.late_fee_status
+borrowing_requests.late_fee_status,
+borrowing_requests.unreturned_review_deadline,
+borrowing_requests.unreturned_decision,
+borrowing_requests.unreturned_decision_reason,
+borrowing_requests.unreturned_loss_charge,
+borrowing_requests.unreturned_refund_amount,
+datetime(borrowing_requests.unreturned_review_deadline) > datetime('now'),
+borrowing_requests.unreturned_owner_evidence
 
 FROM borrowing_requests
 
@@ -3598,6 +3817,8 @@ def delete_account():
               AND (
                   br.status IN ('Pending', 'Approved', 'Overdue')
                   OR br.damage_dispute_status = 'Pending'
+                  OR (br.unreturned_review_opened_at IS NOT NULL
+                      AND br.unreturned_decision IS NULL)
                   OR br.deposit_status IN ('Held', 'Refund Declared', 'Settlement Refund Declared')
                   OR br.payment_status = 'Refund Declared'
                   OR (COALESCE(br.late_fee, 0) > 0
@@ -5328,6 +5549,7 @@ def refund_deposit(request_id):
         WHERE id = ?
           AND status = 'Completed'
           AND deposit_status = 'Held'
+          AND (unreturned_review_opened_at IS NULL OR unreturned_decision IS NOT NULL)
           AND (
               damage_status = 'Good Condition'
               OR (
@@ -5387,7 +5609,7 @@ def confirm_refund_receipt(request_id):
                     WHEN 'Refund Declared' THEN 'Refunded'
                     WHEN 'Settlement Refund Declared' THEN 'Settled'
                     ELSE deposit_status END
-            WHERE id = ? AND borrower_id = ? AND status IN ('Rejected', 'Completed')
+            WHERE id = ? AND borrower_id = ? AND status IN ('Rejected', 'Completed', 'Lost')
               AND (payment_status = 'Refund Declared' OR deposit_status IN ('Refund Declared', 'Settlement Refund Declared'))
               AND equipment_id IN (SELECT id FROM equipment WHERE owner_id <> ?)
             RETURNING equipment_id
@@ -5500,6 +5722,7 @@ def settle_damage(request_id):
         WHERE id = ?
           AND status = 'Completed'
           AND deposit_status = 'Held'
+          AND (unreturned_review_opened_at IS NULL OR unreturned_decision IS NOT NULL)
           AND damage_status = 'Damaged'
           AND damage_dispute_status NOT IN ('Pending', 'Cancelled')
           AND damage_reported_at IS NOT NULL

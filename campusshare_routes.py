@@ -434,12 +434,16 @@ def register():
 
     if request.method == "POST":
 
-        name = request.form["name"].strip()
-        email = request.form["email"].strip().lower()
-        student_id = request.form["student_id"].strip()
-        password = request.form["password"]
-        confirm_password = request.form["confirm_password"]
-        if not email.lower().endswith("@buaa.edu.cn"):
+        name = request.form.get("name", "").strip()
+        email = request.form.get("email", "").strip().lower()
+        student_id = request.form.get("student_id", "").strip()
+        password = request.form.get("password", "")
+        confirm_password = request.form.get("confirm_password", "")
+        if not name or not student_id or not password or not confirm_password:
+            return error_response("Complete all registration fields.")
+        local_part, separator, domain = email.partition("@")
+        if (not separator or not local_part or domain != "buaa.edu.cn"
+                or any(character.isspace() for character in email)):
             return error_response(
                 "Registration is only available to Beihang University students."
             )
@@ -3688,10 +3692,14 @@ def chat(student_id):
 
     if request.method == "POST":
 
-        message_text = request.form["message"].strip()
+        message_text = request.form.get("message", "").strip()
+
+        if not message_text or len(message_text) > 1000:
+            connection.close()
+            return error_response("Enter a message between 1 and 1,000 characters.")
+
 
         if message_text and len(message_text) <= 1000:
-
             connection.execute(
                 """
                 INSERT INTO messages (
@@ -3974,7 +3982,13 @@ def forgot_password():
     message = None
     if request.method == "POST":
 
-        email = request.form["email"].strip().lower()
+        email = request.form.get("email", "").strip().lower()
+        if not email or len(email) > 254:
+            return error_response(
+                "Enter a valid email address to request a password reset.",
+                400,
+                "Invalid email address",
+            )
 
         connection = connect_database(application.DATABASE, timeout=30)
 
@@ -4088,8 +4102,11 @@ def reset_password(token):
 
     if request.method == "POST":
 
-        password = request.form["password"]
-        confirm_password = request.form["confirm_password"]
+        password = request.form.get("password", "")
+        confirm_password = request.form.get("confirm_password", "")
+
+        if not password or not confirm_password:
+            return error_response("Enter and confirm your new password.")
 
         if password != confirm_password:
             return error_response("Passwords do not match.")

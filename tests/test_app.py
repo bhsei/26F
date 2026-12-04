@@ -1444,6 +1444,31 @@ class RentalWorkflowTests(unittest.TestCase):
         self.assertEqual(self.client.post(confirm_url).status_code, 409)
         self.assertEqual(self.get_request(request_id)[3], "Paid")
 
+    def test_forgot_password_rejects_missing_blank_and_oversized_email(self):
+        with patch("campusshare_routes.send_password_reset_email") as send:
+            for data in ({}, {"email": "   "}, {"email": "a" * 255}):
+                with self.subTest(data=data):
+                    response = self.client.post("/forgot-password", data=data)
+                    self.assertEqual(response.status_code, 400)
+                    self.assertIn(b"Enter a valid email address", response.data)
+                    self.assertIn(b"error-container", response.data)
+            send.assert_not_called()
+
+    def test_registration_and_chat_reject_missing_fields_with_styled_errors(self):
+        response = self.client.post("/register", data={})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn(b"Complete all registration fields", response.data)
+        self.assertIn(b"error-container", response.data)
+
+        self.sign_in_as(self.borrower_id)
+        for data in ({}, {"message": " "}, {"message": "x" * 1001}):
+            with self.subTest(data=data):
+                response = self.client.post(f"/chat/{self.owner_id}", data=data)
+                self.assertEqual(response.status_code, 400)
+                self.assertIn(b"error-container", response.data)
+        with self.database_connection() as connection:
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM messages").fetchone()[0], 0)
+
     def test_forgot_password_handles_unknown_and_registered_emails(self):
         with patch("campusshare_routes.send_password_reset_email") as send_email:
             response = self.client.post(

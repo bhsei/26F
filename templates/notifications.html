@@ -96,6 +96,9 @@
         ">
             {{ notification[1] }}
         </p>
+        {% if notification[5] %}
+        <p><small>The email for this notification could not be sent.</small></p>
+        {% endif %}
 
         <strong>
             {% if notification[3] %}Read{% else %}Unread{% endif %}

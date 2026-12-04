@@ -1642,6 +1642,28 @@ class RentalWorkflowTests(unittest.TestCase):
         self.assertNotEqual(final_hash, requested_hash)
         self.assertEqual(self.client.get(reset_path).status_code, 400)
 
+    def test_registration_email_failure_preserves_unverified_account(self):
+        with patch("campusshare_routes.send_verification_email", side_effect=OSError("mail unavailable")) as send:
+            response = self.client.post(
+                "/register",
+                data={
+                    "name": "Mail Test",
+                    "email": "mail-test@buaa.edu.cn",
+                    "student_id": "mail-outage-test",
+                    "password": "A-secure-password-123",
+                    "confirm_password": "A-secure-password-123",
+                },
+                follow_redirects=True,
+            )
+        send.assert_called_once()
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Your account was created, but the verification email could not be sent.", response.data)
+        with self.database_connection() as connection:
+            self.assertEqual(connection.execute(
+                "SELECT email_verified FROM users WHERE email = ?",
+                ("mail-test@buaa.edu.cn",),
+            ).fetchone(), (0,))
+
     def test_registration_requires_verification_before_login(self):
         with patch("campusshare_routes.send_verification_email") as send_email:
             response = self.client.post(
@@ -3777,6 +3799,12 @@ class RentalWorkflowTests(unittest.TestCase):
                 ).fetchone()[0],
                 1,
             )
+
+        self.sign_in_as(self.owner_id)
+        page = self.client.get("/notifications")
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b"The email for this notification could not be sent.", page.data)
+
 
     def test_borrower_and_owner_can_review_each_other_once_after_completion(self):
         with self.database_connection() as connection:

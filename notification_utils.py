@@ -8,7 +8,7 @@ logger = logging.getLogger(__name__)
 
 
 def create_notification(connection, user_id, message, link):
-    connection.execute(
+    notification = connection.execute(
         """
         INSERT INTO notifications (user_id, message, link)
         VALUES (?, ?, ?)
@@ -31,3 +31,7 @@ def create_notification(connection, user_id, message, link):
         send_notification_email(recipient[0], message)
     except (OSError, RuntimeError, smtplib.SMTPException):
         logger.error("Could not send an opted-in notification email.")
+        connection.execute(
+            "UPDATE notifications SET email_delivery_failed = 1 WHERE id = ?",
+            (notification.lastrowid,),
+        )

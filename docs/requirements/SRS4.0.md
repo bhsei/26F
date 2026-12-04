@@ -169,7 +169,7 @@ CampusShare has one account type with a role field. Full detail is in `user-role
 | ID | Requirement | Pri | Status | Ver |
 |---|---|---|---|---|
 | FR-EXT-01 | The system shall provide a browser-based user interface for all functions, supported in the current versions of Chrome, Edge, Firefox, and Safari. *(browser list proposed, to confirm; section 6.2, question 13)* | M | To verify | D |
-| FR-EXT-03 | The system shall send email to users for account verification, password reset, and optional notifications. If the mail service is unavailable, the system shall still complete the user's action and tell the user that the email could not be sent. *(unavailable-service behavior proposed, to confirm)* | M | Partial | T |
+| FR-EXT-03 | Send account verification, password reset, and opt-in notification emails. If delivery fails, keep the unverified account and show a signup warning, preserve the generic password-reset response for privacy, and keep the in-app notification with a delivery warning. | M | Done | T |
 | FR-EXT-04 | The system shall keep persistent data in one SQLite database file. If the database cannot be opened or written, the system shall show a styled error page and make no partial change. *(error behavior proposed, to confirm)* | M | To verify | T |
 | FR-EXT-05 | The system shall store uploaded photos on local disk. If a stored photo is missing, the system shall show the page without it instead of failing. *(proposed, to confirm)* | S | To verify | T |
 | FR-EXT-06 | The system shall run return reminders and database backups through scripts started by the operating-system scheduler. The system shall work normally when the scheduler is not set up; reminders and backups then do not run. | S | Partial | I |
@@ -762,7 +762,7 @@ This table links every requirement to the evidence recorded for it. The historic
 | Requirement | Ver | Status | Recorded evidence | Action |
 |---|---|---|---|---|
 | FR-EXT-01 | D | To verify | Manual: TC-30 (new, not yet run) | Run the test case |
-| FR-EXT-03 | T | Partial | Automated: `test_sends_email_verification_message`, `test_sends_reset_email_over_starttls`, `test_sends_notification_email` | Run TC-31 with a real SMTP account and test inbox |
+| FR-EXT-03 | T | Done | All three email types reached a Beihang inbox. Simulated outage tests verified the signup warning, password-reset privacy, and the delivery warning on a saved in-app notification. | None |
 | FR-EXT-04 | T | To verify | None recorded | Add a test case or record an inspection result |
 | FR-EXT-05 | T | To verify | None recorded | Add a test case or record an inspection result |
 | FR-EXT-06 | I | Partial | None recorded | Add a test case or record an inspection result |

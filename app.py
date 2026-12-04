@@ -1,6 +1,7 @@
 
 import logging
 import os
+import sqlite3
 import sys
 from urllib.parse import urlsplit, urlunsplit
 from datetime import timedelta
@@ -61,6 +62,22 @@ app.config["UPLOAD_FOLDER"] = os.path.join(
     "static",
     "uploads"
 )
+
+@app.template_test("listing_photo_exists")
+def listing_photo_exists(image_path):
+    if not image_path:
+        return False
+    folder = app.static_folder
+    if image_path.startswith("uploads/"):
+        folder = app.config["UPLOAD_FOLDER"]
+        image_path = image_path.removeprefix("uploads/")
+    folder = os.path.realpath(folder)
+    image = os.path.realpath(os.path.join(folder, image_path))
+    try:
+        return os.path.commonpath((folder, image)) == folder and os.path.isfile(image)
+    except ValueError:
+        return False
+
 
 app.config["SECRET_KEY"] = os.environ.get("FLASK_SECRET_KEY")
 
@@ -801,6 +818,17 @@ def csrf_error(_error):
         "Please reload the page and try again.",
         400
     )
+
+
+@app.errorhandler(sqlite3.Error)
+def database_error(error):
+    app.logger.error("Database operation failed (%s)", type(error).__name__)
+    # Normal template context loads notification counts from the database.
+    return app.jinja_env.get_template("error.html").render(
+        title="Database unavailable",
+        message="The request could not be completed. Please try again.",
+        back_url=safe_back_url(),
+    ), 503
 
 
 @app.errorhandler(500)

@@ -54,7 +54,7 @@
 
     </div>
 
-    {% if item[12] %}
+    {% if item[12] is listing_photo_exists %}
     <img class="detail-photo"
         src="{{ url_for('static', filename=item[12]) }}"
         alt="Photo of {{ item[2] }}"

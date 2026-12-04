@@ -4008,6 +4008,45 @@ class RentalWorkflowTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn(b"error-container", response.data)
 
+    def test_database_open_failure_shows_styled_error_for_signed_in_user(self):
+        self.sign_in_as(self.owner_id)
+        with patch.object(campusshare, "connect_database", side_effect=sqlite3.OperationalError("test failure")), patch(
+            "campusshare_routes.connect_database", side_effect=sqlite3.OperationalError("test failure")
+        ):
+            response = self.client.get("/browse")
+        self.assertEqual(response.status_code, 503)
+        self.assertIn(b"Database unavailable", response.data)
+        self.assertNotIn(b"test failure", response.data)
+
+    def test_failed_listing_insert_rolls_back_database_changes(self):
+        with self.database_connection() as connection:
+            count = connection.execute("SELECT COUNT(*) FROM equipment").fetchone()[0]
+            connection.execute("""
+                CREATE TRIGGER simulate_write_failure AFTER INSERT ON equipment
+                BEGIN SELECT RAISE(FAIL, 'test write failure'); END
+            """)
+
+        self.sign_in_as(self.owner_id)
+        response = self.client.post("/list-item", data=self.listing_form_data())
+        self.assertEqual(response.status_code, 503)
+        self.assertIn(b"Database unavailable", response.data)
+        with self.database_connection() as connection:
+            self.assertEqual(connection.execute("SELECT COUNT(*) FROM equipment").fetchone()[0], count)
+
+    def test_missing_listing_photo_leaves_browse_and_item_detail_usable(self):
+        with self.database_connection() as connection:
+            connection.execute(
+                "UPDATE equipment SET image_path = 'uploads/missing-photo.jpg' WHERE id = ?",
+                (self.equipment_id,),
+            )
+        self.sign_in_as(self.borrower_id)
+        for url in ("/browse", f"/equipment/{self.equipment_id}"):
+            with self.subTest(url=url):
+                response = self.client.get(url)
+                self.assertEqual(response.status_code, 200)
+                self.assertIn(b"Camera", response.data)
+                self.assertNotIn(b"uploads/missing-photo.jpg", response.data)
+
     def test_listing_photo_upload_displays_replaces_and_removes_safely(self):
         self.sign_in_as(self.owner_id)
         response = self.client.post(

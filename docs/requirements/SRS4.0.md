@@ -230,7 +230,7 @@ CampusShare has one account type with a role field. Full detail is in `user-role
 | FR-BRW-03 | The system shall filter listings by category and by status. | M | Done | T |
 | FR-BRW-04 | The system shall show a detail page with description, condition, price, deposit, availability, location, owner name, photo, and status. | M | Done | T |
 | FR-BRW-05 | The system shall not count a listing as available once its availability end date has passed. | S | Done | T |
-| FR-BRW-06 | The system shall show results in pages of 24 listings and keep the search filters between pages. | S | To verify | T |
+| FR-BRW-06 | The system shall show results in pages of 24 listings and keep the search filters between pages. | S | Done | T |
 
 *FR-BRW-06 team comment:* We do not have enough listings to verify this yet.
 
@@ -788,7 +788,7 @@ This table links every requirement to the evidence recorded for it. The historic
 | FR-BRW-03 | T | Done | None recorded | Add a test case or record an inspection result |
 | FR-BRW-04 | T | Done | None recorded | Add a test case or record an inspection result |
 | FR-BRW-05 | T | Done | None recorded | Add a test case or record an inspection result |
-| FR-BRW-06 | T | To verify | None recorded | Add a test case or record an inspection result |
+| FR-BRW-06 | T | Done | Live search and automated pagination test passed. The test checks the 24-item page limit and preserves the search and filters on Next. | None |
 | FR-REQ-01 | T | Done | Automated tests, topic: listing and rental validation | Name the automated test that covers it |
 | FR-REQ-02 | T | Done | Manual: TC-04; Automated tests, topic: listing and rental validation | None |
 | FR-REQ-04 | T | Done | Manual: TC-06, TC-24; Automated tests, topic: listing and rental validation | None |

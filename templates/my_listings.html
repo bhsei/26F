@@ -66,7 +66,7 @@
 
         <div class="equipment-card">
 
-            {% if item[11] %}
+            {% if item[11] is listing_photo_exists %}
             <img
                 src="{{ url_for('static', filename=item[11]) }}"
                 alt="Photo of {{ item[1] }}"

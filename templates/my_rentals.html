@@ -53,7 +53,7 @@
             <div class="equipment-icon"
                  style="padding: 0; overflow: hidden;">
 
-                {% if rental[29] and (rental[29]|lower).endswith(('.jpg', '.jpeg', '.png', '.webp')) %}
+                {% if rental[29] is listing_photo_exists %}
 
                     <img
                         src="{{ url_for('static', filename=rental[29]) }}"

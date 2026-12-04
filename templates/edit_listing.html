@@ -62,7 +62,7 @@
     >
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
-        {% if item[12] %}
+        {% if item[12] is listing_photo_exists %}
         <img
             src="{{ url_for('static', filename=item[12]) }}"
             alt="Current photo of {{ item[2] }}"

@@ -1249,57 +1249,51 @@ def list_item():
         except ValueError as error:
             return error_response(str(error))
 
-        connection = connect_database(application.DATABASE)
-
         try:
-            connection.execute(
-                """
-                INSERT INTO equipment (
-                    owner_id,
-                    item_name,
-                    category,
-                    description,
-                    condition,
-                    sharing_type,
-                    price,
-                    deposit,
-                    available_from,
-                    available_until,
-                    location,
-                    image_path,
-                    price_unit,
-                    pickup_time_start,
-                    return_time_end
+            with closing(connect_database(application.DATABASE)) as connection, connection:
+                connection.execute(
+                    """
+                    INSERT INTO equipment (
+                        owner_id,
+                        item_name,
+                        category,
+                        description,
+                        condition,
+                        sharing_type,
+                        price,
+                        deposit,
+                        available_from,
+                        available_until,
+                        location,
+                        image_path,
+                        price_unit,
+                        pickup_time_start,
+                        return_time_end
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        session["user_id"],
+                        item_name,
+                        category,
+                        description,
+                        condition,
+                        sharing_type,
+                        price,
+                        deposit,
+                        available_from,
+                        available_until,
+                        location,
+                        image_path,
+                        price_unit,
+                        pickup_time_start,
+                        return_time_end,
+                    )
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    session["user_id"],
-                    item_name,
-                    category,
-                    description,
-                    condition,
-                    sharing_type,
-                    price,
-                    deposit,
-                    available_from,
-                    available_until,
-                    location,
-                    image_path,
-                    price_unit,
-                    pickup_time_start,
-                    return_time_end,
-                )
-            )
-            connection.commit()
         except sqlite3.Error:
-            connection.rollback()
-            connection.close()
             if saved_image_path:
                 delete_equipment_image(image_path)
             raise
-        else:
-            connection.close()
 
         return redirect(
             url_for("dashboard")

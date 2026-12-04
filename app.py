@@ -235,7 +235,8 @@ def get_table_columns(connection, table_name):
     allowed_tables = {
         "users",
         "equipment",
-        "borrowing_requests"
+        "borrowing_requests",
+        "notifications",
     }
 
     if table_name not in allowed_tables:
@@ -711,12 +712,17 @@ def init_db():
                 message TEXT NOT NULL,
                 link TEXT,
                 is_read INTEGER DEFAULT 0,
+                email_delivery_failed INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP,
 
                 FOREIGN KEY (user_id)
                     REFERENCES users(id)
             )
         """)
+
+        add_missing_columns(connection, "notifications", {
+            "email_delivery_failed": "INTEGER NOT NULL DEFAULT 0",
+        })
 
         # =============================================
         # RENTAL REMINDERS

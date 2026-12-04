@@ -3909,7 +3909,8 @@ def notifications():
             message,
             link,
             is_read,
-            created_at
+            created_at,
+            email_delivery_failed
         FROM notifications
         WHERE user_id = ?
         ORDER BY id DESC

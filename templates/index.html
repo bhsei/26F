@@ -1,149 +1,45 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
-
     <meta charset="UTF-8">
-
-    <meta
-        name="viewport"
-        content="width=device-width,
-        initial-scale=1.0"
-    >
-
-    <title>CampusShare</title>
-
-    <link
-        rel="stylesheet"
-        href="{{ url_for(
-            'static',
-            filename='css/style.css'
-        ) }}"
-    >
-
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>CampusShare | Campus equipment sharing</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
-
 <body>
-
-<header class="navbar">
-
-    <div class="logo">
-        CampusShare
-    </div>
-
-    <nav>
-
-        <a href="/">
-            Home
-        </a>
-
-        <a href="/browse">
-            Browse
-        </a>
-
-        <a href="/list-item">
-            List Item
-        </a>
-
-        <a href="/login">
-            Login
-        </a>
-
-        <a href="/register">
-            Register
-        </a>
-
-    </nav>
-
-</header>
-
-
-<main>
-
-<section class="hero">
-
-    <h1>
-        Share Equipment.
-        Save Money.
-        Help Students.
-    </h1>
-
-    <p>
-        A peer-to-peer equipment sharing
-        and rental system for university
-        students.
-    </p>
-
-    <div class="hero-buttons">
-
-        <a
-            href="/browse"
-            class="primary-button"
-        >
-            Browse Equipment
-        </a>
-
-        <a
-            href="/list-item"
-            class="secondary-button"
-        >
-            List Equipment
-        </a>
-
-    </div>
-
-</section>
-
-
-<section class="categories">
-
-    <h2>Browse Categories</h2>
-
-    <div class="category-grid">
-
-        <div class="category-card">
-            <span>📷</span>
-            <p>Cameras</p>
+{% include "public_nav.html" %}
+<main class="campus-home">
+    <section class="campus-intro">
+        <div>
+            <p class="campus-intro-label">For Beihang University students</p>
+            <h1>Find equipment for your next project.</h1>
+            <p>Borrow equipment from other students or list items you’re willing to share. Arrange pickup together and track your rental through return.</p>
+            <div class="campus-home-actions">
+                <a class="primary-button" href="{{ url_for('browse') }}">Browse equipment</a>
+                {% if session.get('user_id') %}
+                    <a class="secondary-button" href="{{ url_for('list_item') }}">List equipment</a>
+                {% else %}
+                    <a class="secondary-button" href="{{ url_for('register') }}">Create an account</a>
+                {% endif %}
+            </div>
         </div>
+        <img src="{{ url_for('static', filename='images/canon_eos_camera.jpg') }}"
+             alt="A Canon camera, an example of equipment students can share">
+    </section>
 
-        <div class="category-card">
-            <span>🧮</span>
-            <p>Calculators</p>
+    <section class="campus-home-categories" aria-labelledby="browse-categories">
+        <h2 id="browse-categories">Browse by category</h2>
+        <div class="campus-category-links">
+            {% for category, label in [
+                ('Camera', 'Cameras'), ('Calculator', 'Calculators'),
+                ('Microphone', 'Microphones'), ('Charger', 'Chargers'),
+                ('Tripod', 'Tripods'), ('Computer Accessories', 'Computer accessories')
+            ] %}
+                <a href="{{ url_for('browse', category=category) }}">{{ label }} <span aria-hidden="true">→</span></a>
+            {% endfor %}
         </div>
-
-        <div class="category-card">
-            <span>🎤</span>
-            <p>Microphones</p>
-        </div>
-
-        <div class="category-card">
-            <span>🔌</span>
-            <p>Chargers</p>
-        </div>
-
-        <div class="category-card">
-            <span>🎥</span>
-            <p>Tripods</p>
-        </div>
-
-        <div class="category-card">
-            <span>💻</span>
-            <p>
-                Computer Accessories
-            </p>
-        </div>
-
-    </div>
-
-</section>
-
+    </section>
 </main>
-
-
-<footer>
-    <p>© 2026 CampusShare</p>
-</footer>
-
+<footer><p>© 2026 CampusShare</p></footer>
 </body>
-
 </html>

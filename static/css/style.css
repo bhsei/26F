@@ -1238,3 +1238,171 @@ footer {
         gap: 4px;
     }
 }
+
+/* Public navigation and landing page */
+.campus-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.75rem 1.5rem;
+    padding: 0.85rem max(5%, calc((100% - 1160px) / 2));
+    background: #fff;
+    border-bottom: 1px solid #dbe4ef;
+}
+.campus-brand {
+    color: #1744d4;
+    font-size: 1.5rem;
+    font-weight: 800;
+    text-decoration: none;
+}
+.campus-nav nav, .campus-home-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+.campus-nav nav a {
+    padding: 0.55rem 0.8rem;
+    border-radius: 0.55rem;
+}
+.campus-nav nav a:hover, a[aria-current="page"] {
+    background: #edf3ff;
+    color: #1744d4;
+}
+.campus-nav a:focus-visible, .campus-home a:focus-visible {
+    outline: 2px solid #1744d4;
+    outline-offset: 3px;
+}
+.campus-home {
+    width: min(90%, 1160px);
+    margin: 2.5rem auto 4rem;
+}
+.campus-intro {
+    display: grid;
+    grid-template-columns: 1.2fr 1fr;
+    align-items: center;
+    gap: clamp(1.25rem, 4vw, 3.5rem);
+    padding: clamp(1.25rem, 4vw, 3.5rem);
+    background: #eaf2fd;
+    border: 1px solid #d9e5f5;
+    border-radius: 1.25rem;
+}
+.campus-intro-label { font-weight: 700; color: #224e9c; }
+.campus-intro h1 {
+    color: #132746;
+    font-size: clamp(2.2rem, 5vw, 4.25rem);
+    letter-spacing: -0.04em;
+    line-height: 1.03;
+    margin-block: 0.7rem 1rem;
+}
+.campus-intro p { line-height: 1.55; }
+.campus-home-actions { margin-top: 1.4rem; }
+.campus-intro img {
+    display: block;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    object-fit: contain;
+    background: #fff;
+    border-radius: 1rem;
+}
+.campus-home-categories { margin-top: 2.25rem; }
+.campus-category-links {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+    gap: 0.75rem;
+    margin-top: 1rem;
+}
+.campus-category-links a {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    background: #fff;
+    color: #132746;
+    border: 1px solid #dbe4ef;
+    border-radius: 0.75rem;
+    padding: 1rem;
+    font-weight: 700;
+    text-decoration: none;
+}
+.campus-category-links a:hover {
+    border-color: #1744d4;
+    color: #1744d4;
+}
+@media (max-width: 700px) {
+    .campus-home { margin-top: 1rem; }
+    .campus-intro { grid-template-columns: 1fr; }
+}
+
+/* Messaging and student directory */
+.campus-chat {
+    width: min(92%, 820px);
+    margin: 2rem auto 3rem;
+    color: #132746;
+}
+.campus-chat-heading h1 { margin: 0.75rem 0 1rem; overflow-wrap: anywhere; }
+.campus-chat-heading nav { flex-wrap: wrap; gap: 0.75rem 1.25rem; }
+.campus-chat-heading a { color: #1744d4; }
+.campus-chat-thread, .campus-students {
+    list-style: none;
+    background: #fff;
+    border: 1px solid #dbe4ef;
+    border-radius: 1rem;
+    padding: clamp(0.8rem, 3vw, 1.5rem);
+}
+.campus-chat-thread {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+    min-height: 15rem;
+}
+.campus-chat-message {
+    align-self: flex-start;
+    width: fit-content;
+    max-width: 85%;
+    background: #f0f3f7;
+    padding: 0.75rem 1rem;
+    border-radius: 0.8rem;
+    overflow-wrap: anywhere;
+}
+.campus-chat-outgoing { align-self: flex-end; background: #e6efff; }
+.campus-chat-message p { white-space: pre-wrap; margin-block: 0.35rem; }
+.campus-chat-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.75rem; }
+.campus-chat-meta button {
+    color: #922331;
+    background: transparent;
+    border: 0;
+    text-decoration: underline;
+    cursor: pointer;
+}
+.campus-chat-empty { margin: auto; color: #405570; text-align: center; }
+.campus-chat-compose { margin-top: 1rem; }
+.campus-chat-compose label { display: block; font-weight: 700; margin-bottom: 0.4rem; }
+.campus-chat-compose > div { display: flex; align-items: flex-end; gap: 0.65rem; }
+.campus-chat-compose textarea {
+    flex: 1;
+    min-width: 0;
+    resize: vertical;
+    border: 1px solid #b7c6db;
+    border-radius: 0.65rem;
+    padding: 0.65rem;
+    font: inherit;
+}
+.campus-students li {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    padding: 0.75rem 0;
+    overflow-wrap: anywhere;
+}
+.campus-students li + li { border-top: 1px solid #e3eaf3; }
+.campus-nav-logout {
+    padding: 0.55rem 0.8rem;
+    background: none;
+    border: 0;
+    border-radius: 0.55rem;
+    font: inherit;
+    cursor: pointer;
+}
+.campus-nav-logout:hover { background: #edf3ff; color: #1744d4; }

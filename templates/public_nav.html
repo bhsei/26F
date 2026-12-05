@@ -1,0 +1,20 @@
+<header class="campus-nav">
+    <a class="campus-brand" href="{{ url_for('home') }}">CampusShare</a>
+    <nav aria-label="Main navigation">
+        {% set links = [('home', 'Home'), ('browse', 'Browse')] %}
+        {% if session.get('user_id') %}
+            {% set links = links + [('list_item', 'List Equipment'), ('messages', 'Messages'), ('dashboard', 'Dashboard')] %}
+        {% else %}
+            {% set links = links + [('login', 'Log in'), ('register', 'Create account')] %}
+        {% endif %}
+        {% for endpoint, label in links %}
+            <a href="{{ url_for(endpoint) }}"{% if (active_endpoint|default(request.endpoint)) == endpoint %} aria-current="page"{% endif %}>{{ label }}</a>
+        {% endfor %}
+        {% if session.get('user_id') %}
+        <form action="{{ url_for('logout') }}" method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="campus-nav-logout" type="submit">Log out</button>
+        </form>
+        {% endif %}
+    </nav>
+</header>

@@ -15,31 +15,8 @@
 
 <body>
 
-<header class="site-header">
-
-    <div class="header-inner">
-
-        <h1 class="logo">CampusShare</h1>
-
-        <nav>
-            <a href="/dashboard">Dashboard</a>
-            <a href="/browse">Browse</a>
-            <a href="/notifications">Notifications</a>
-            <a href="/messages">Messages</a>
-            <a href="/list-item">List Item</a>
-            <a href="/my-rentals">My Rentals</a>
-            <a href="/my-listings">My Listings</a>
-            <a href="/requests">Requests</a>
-            <a href="/my-reviews">My Reviews</a>
-            <form method="POST" action="/logout" style="display: inline;">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <button type="submit" style="background: none; border: 0; color: inherit; font: inherit; cursor: pointer;">Logout</button>
-            </form>
-        </nav>
-
-    </div>
-
-</header>
+{% set active_endpoint = "messages" %}
+{% include "public_nav.html" %}
 
 <main style="max-width: 1000px; margin: 0 auto; padding: 50px 30px;">
 
@@ -50,6 +27,7 @@
         <p>
             Your recent CampusShare conversations.
         </p>
+        <a class="dashboard-main-button" href="{{ url_for('students') }}">Find a student</a>
 
     </div>
 

@@ -965,13 +965,14 @@ def decide_unreturned_rental(request_id):
             conflict = connection.execute(
                 """
                 SELECT 1 FROM borrowing_requests
-                WHERE equipment_id = ? AND id <> ? AND status IN ('Approved', 'Overdue')
+                WHERE equipment_id = ? AND id <> ?
+                  AND status IN ('Pending', 'Approved', 'Overdue')
                   AND date(start_date) <= date(?) AND date(end_date) >= date(?)
                 """,
                 (equipment_id, request_id, new_end.isoformat(), end_date),
             ).fetchone()
             if conflict:
-                return error_response("The extension overlaps another approved rental.", 409)
+                return error_response("The extension overlaps another booking.", 409)
             end_date = new_end.isoformat()
             status = "Approved"
         elif decision == "Lost":
@@ -1319,6 +1320,9 @@ def browse():
     status = request.args.get("status", "").strip()
     page = max(1, request.args.get("page", 1, type=int))
     page_size = 24
+    offset = (page - 1) * page_size
+    if offset > 2**63 - 1:
+        return error_response("The requested page number is too large.", 400)
 
     connection = connect_database(application.DATABASE)
 
@@ -1398,7 +1402,7 @@ def browse():
     )
     equipment = connection.execute(
         query,
-        query_parameters + (page_size, (page - 1) * page_size)
+        query_parameters + (page_size, offset)
     ).fetchall()
 
     connection.close()
@@ -1827,9 +1831,13 @@ def approve_request(request_id):
           AND (equipment.deposit <= 0
                OR borrowing_requests.deposit_status = 'Held')
           AND borrowing_requests.meetup_status = 'Confirmed'
-          AND borrowing_requests.meetup_owner_verified_at IS NOT NULL
           AND borrowing_requests.meetup_borrower_verified_at IS NOT NULL
           AND borrowing_requests.inspection_rejected_at IS NULL
+          AND EXISTS (
+              SELECT 1 FROM rental_condition_photos
+              WHERE borrowing_request_id = borrowing_requests.id
+                AND stage = 'pickup'
+          )
         """,
         (
             request_id,
@@ -1841,8 +1849,8 @@ def approve_request(request_id):
         connection.close()
 
         return error_response(
-            "Owner approval requires completed inspection, demo payment "
-            "and a held security deposit when one is required.",
+            "Owner approval requires a completed inspection, a pickup photo, "
+            "demo payment, and a held security deposit when one is required.",
             409
         )
 
@@ -1865,9 +1873,13 @@ def approve_request(request_id):
                      OR borrowing_requests.deposit_status = 'Held')
           )
           AND meetup_status = 'Confirmed'
-          AND meetup_owner_verified_at IS NOT NULL
           AND meetup_borrower_verified_at IS NOT NULL
           AND inspection_rejected_at IS NULL
+          AND EXISTS (
+              SELECT 1 FROM rental_condition_photos
+              WHERE borrowing_request_id = borrowing_requests.id
+                AND stage = 'pickup'
+          )
           AND EXISTS (
               SELECT 1
               FROM equipment
@@ -2255,10 +2267,11 @@ def upload_inspection_photo(request_id, stage):
                 SELECT id FROM borrowing_requests
                 WHERE id = ? AND borrower_id = ? AND status = 'Pending'
                   AND meetup_status = 'Confirmed' AND meetup_at <= ?
+                  AND payment_status = 'Paid' AND deposit_status = 'Pending'
                 """,
                 (request_id, session["user_id"], china_now().strftime("%Y-%m-%dT%H:%M")),
             ).fetchone()
-            access_message = "Only the borrower with a confirmed meetup can upload pickup inspection photos."
+            access_message = "Upload pickup photos after rental payment and before reporting the deposit."
         else:
             rental = connection.execute(
                 """
@@ -2455,17 +2468,10 @@ def verify_equipment_inspection(request_id):
             WHERE br.id = ?
               AND br.status = 'Pending'
               AND br.meetup_status = 'Confirmed'
+              AND br.inspection_rejected_at IS NULL
               AND br.meetup_at IS NOT NULL
               AND datetime('now', '+8 hours')
                   >= datetime(br.meetup_at)
-              AND EXISTS (
-                  SELECT 1
-                  FROM rental_condition_photos AS p
-                  WHERE p.borrowing_request_id = br.id
-                    AND p.stage = 'pickup'
-                    AND datetime(p.created_at, '+8 hours')
-                        >= datetime(br.meetup_at)
-              )
             """,
             (request_id,)
         ).fetchone()
@@ -2473,8 +2479,7 @@ def verify_equipment_inspection(request_id):
         if rental is None:
             return error_response(
                 "Inspection verification requires a confirmed "
-                "meetup that has started and a new pickup photo "
-                "taken and uploaded after the meetup.",
+                "meetup that has started and has not been rejected.",
                 403
             )
 
@@ -4319,7 +4324,6 @@ equipment.deposit
 
     inspection_approved = (
         rental[2] == "Pending"
-        and rental[7] is not None
         and rental[8] is not None
         and rental[9] is None
     )
@@ -4331,8 +4335,7 @@ equipment.deposit
 
     if not (inspection_approved or existing_approved):
         return error_response(
-            "Both students must accept the equipment "
-            "inspection before proceeding to payment.",
+            "The borrower must accept the equipment inspection before payment.",
             400
         )
 
@@ -4550,38 +4553,11 @@ def qr_demo_preview(request_id):
 # QR PAYMENT CONFIRMATION
 # =====================================================
 
-"""
-            UPDATE borrowing_requests
-            SET payment_status = 'Paid'
-            WHERE id = ?
-            AND borrower_id = ?
-            AND payment_status = 'Unpaid'
-
-inspection_approved = (
-    rental[2] == "Pending"
-    and rental[9] is not None
-    and rental[10] is not None
-    and rental[11] is None
-)
-
-existing_approved = (
-    rental[2] in {"Approved", "Overdue"}
-    and rental[11] is None
-)
-
-if not (inspection_approved or existing_approved):
-    connection.close()
-    return error_response(
-        "Both students must accept the equipment inspection before payment.",
-        400
-    )
-
-
-        cursor = connection.execute(
-            """
-
 @app.route("/qr-payment/confirm/<token>", methods=["GET", "POST"])
 def qr_payment_confirm(token):
+    if "user_id" not in session:
+        return redirect(url_for("login"))
+
     try:
         payment_data = serializer.loads(
             token,
@@ -4599,6 +4575,8 @@ def qr_payment_confirm(token):
 
     request_id = payment_data.get("request_id")
     borrower_id = payment_data.get("borrower_id")
+    if borrower_id != session["user_id"]:
+        return error_response("Only the borrower can confirm this payment.", 403)
 
     connection = connect_database(application.DATABASE)
 
@@ -4654,7 +4632,6 @@ def qr_payment_confirm(token):
     if request.method == "POST":
         inspection_approved = (
             rental[2] == "Pending"
-            and rental[9] is not None
             and rental[10] is not None
             and rental[11] is None
         )
@@ -4667,8 +4644,7 @@ def qr_payment_confirm(token):
         if not (inspection_approved or existing_approved):
             connection.close()
             return error_response(
-                "Both students must accept the equipment "
-                "inspection before payment.",
+                "The borrower must accept the equipment inspection before payment.",
                 400
             )
 
@@ -4685,7 +4661,6 @@ def qr_payment_confirm(token):
                   OR (
                       status = 'Pending'
                       AND meetup_status = 'Confirmed'
-                      AND meetup_owner_verified_at IS NOT NULL
                       AND meetup_borrower_verified_at IS NOT NULL
                   )
               )
@@ -4886,6 +4861,10 @@ def report_deposit(request_id):
             SET deposit_status = 'Declared'
             WHERE id = ? AND borrower_id = ? AND status = 'Pending'
               AND payment_status = 'Paid' AND deposit_status = 'Pending'
+              AND EXISTS (
+                  SELECT 1 FROM rental_condition_photos
+                  WHERE borrowing_request_id = borrowing_requests.id AND stage = 'pickup'
+              )
               AND equipment_id IN (
                   SELECT id FROM equipment WHERE deposit > 0 AND owner_id <> ?
               )
@@ -4894,7 +4873,7 @@ def report_deposit(request_id):
             (request_id, borrower_id, borrower_id),
         ).fetchall()
         if not reported:
-            return error_response("No deposit can be reported for this rental.", 409)
+            return error_response("A paid pending rental with a pickup photo is required to report a deposit.", 409)
         owner_id = connection.execute(
             "SELECT owner_id FROM equipment WHERE id = ?", reported[0]
         ).fetchone()[0]
@@ -5867,6 +5846,18 @@ def reject_equipment_inspection(request_id):
                 409
             )
 
+        add_notification(
+            connection,
+            borrower_id,
+            "The equipment inspection was rejected. The rental request is closed.",
+            url_for("my_rentals"),
+        )
+        add_notification(
+            connection,
+            owner_id,
+            "The equipment inspection was rejected. The rental request is closed.",
+            url_for("owner_requests"),
+        )
         connection.commit()
 
     finally:

@@ -6,8 +6,10 @@ import sqlite3
 import sys
 import tempfile
 import unittest
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from unittest.mock import patch
 
 os.environ.setdefault("FLASK_SECRET_KEY", "test-only-campusshare-secret-key")
@@ -139,14 +141,46 @@ class RentalWorkflowTests(unittest.TestCase):
         data.update(overrides)
         return data
 
+    def test_only_one_simultaneous_overlapping_request_is_saved(self):
+        from campusshare_routes import china_now
+
+        start = (china_now().date() + timedelta(days=1)).isoformat()
+        barrier = Barrier(2)
+
+        def submit_request():
+            with campusshare.app.test_client() as client:
+                with client.session_transaction() as user_session:
+                    user_session["user_id"] = self.borrower_id
+                    user_session["user_name"] = "Borrower"
+                barrier.wait(timeout=5)
+                return client.post(
+                    f"/request-equipment/{self.equipment_id}",
+                    data={"start_date": start, "end_date": start},
+                ).status_code
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            requests = [executor.submit(submit_request) for _ in range(2)]
+            self.assertCountEqual([result.result() for result in requests], [302, 409])
+
+        with self.database_connection() as connection:
+            self.assertEqual(
+                connection.execute(
+                    "SELECT COUNT(*) FROM borrowing_requests WHERE equipment_id = ?",
+                    (self.equipment_id,),
+                ).fetchone()[0],
+                1,
+            )
+
     def test_borrower_request_approval_and_demo_payment(self):
-        from datetime import timedelta
+        from campusshare_routes import china_now
+
+        today = china_now().date()
         self.sign_in_as(self.borrower_id)
         response = self.client.post(
             f"/request-equipment/{self.equipment_id}",
                         data={
-                "start_date": (date.today() + timedelta(days=1)).isoformat(),
-                "end_date": (date.today() + timedelta(days=2)).isoformat(),
+                "start_date": (today + timedelta(days=1)).isoformat(),
+                "end_date": (today + timedelta(days=2)).isoformat(),
             },
         )
         self.assertEqual(response.status_code, 302)
@@ -163,14 +197,20 @@ class RentalWorkflowTests(unittest.TestCase):
                 "SELECT id FROM borrowing_requests"
             ).fetchone()[0]
         self.assertEqual(self.get_request(request_id)[:3], ("Pending", "Unpaid", 24.0))
-        from datetime import datetime, timedelta
-        import io
+        self.assertIn(
+            b"Waiting for the owner to schedule a meetup",
+            self.client.get("/my-rentals").data,
+        )
         from PIL import Image
+        from itsdangerous import TimestampSigner
 
         # Owner schedules the meetup
         self.sign_in_as(self.owner_id)
+        owner_page = self.client.get("/requests").data
+        self.assertIn(f"/requests/{request_id}/schedule-meetup".encode(), owner_page)
+        self.assertIn(f"/requests/{request_id}/reject".encode(), owner_page)
         meetup_time = (
-            datetime.now() + timedelta(hours=1)
+            china_now() + timedelta(hours=1)
         ).strftime("%Y-%m-%dT%H:%M")
 
         response = self.client.post(
@@ -199,12 +239,85 @@ class RentalWorkflowTests(unittest.TestCase):
                 """,
                 (
                     (
-                        datetime.now() - timedelta(minutes=10)
+                        china_now() - timedelta(minutes=10)
                     ).isoformat(timespec="minutes"),
                     request_id,
                 ),
             )
 
+        self.assertEqual(self.client.get(f"/qr-payment/{request_id}").status_code, 400)
+        early_photo = io.BytesIO()
+        Image.new("RGB", (20, 20)).save(early_photo, format="PNG")
+        early_photo.seek(0)
+        self.assertEqual(self.client.post(
+            f"/rentals/{request_id}/inspection-photo",
+            data={"inspection_photo": (early_photo, "early.png")},
+        ).status_code, 403)
+
+        # Borrower verifies the inspection
+        response = self.client.post(
+            f"/rentals/{request_id}/verify-inspection"
+        )
+        self.assertEqual(response.status_code, 302)
+
+        self.assertIn(f"/qr-payment/{request_id}".encode(), self.client.get("/my-rentals").data)
+        response = self.client.get(f"/qr-payment/{request_id}")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"no real money is processed", response.data.lower())
+        self.assertIn(b"Rental Fee:", response.data)
+        self.assertIn(b"Refundable Security Deposit:", response.data)
+        self.assertIn(b"The security deposit is not included", response.data)
+
+        payment_claim = {"request_id": request_id, "borrower_id": self.borrower_id}
+        expired_at = int(datetime.now(timezone.utc).timestamp()) - 601
+        with patch.object(TimestampSigner, "get_timestamp", return_value=expired_at):
+            expired_token = campusshare.serializer.dumps(payment_claim, salt="qr-payment-salt")
+        expired_response = self.client.post(f"/qr-payment/confirm/{expired_token}")
+        self.assertEqual(expired_response.status_code, 400)
+        self.assertIn(b"expired", expired_response.data)
+        self.assertEqual(self.get_request(request_id)[1], "Unpaid")
+
+        token = campusshare.serializer.dumps(
+            payment_claim,
+            salt="qr-payment-salt",
+        )
+        payment_url = f"/qr-payment/confirm/{token}"
+        self.assertEqual(campusshare.app.test_client().get(payment_url).status_code, 302)
+        self.sign_in_as(self.owner_id)
+        self.assertEqual(self.client.post(payment_url).status_code, 403)
+        self.sign_in_as(self.borrower_id)
+        self.assertEqual(self.client.get(payment_url).status_code, 200)
+        self.assertEqual(self.get_request(request_id)[1], "Unpaid")
+        response = self.client.post(payment_url)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Demo payment reported", response.data)
+        self.assertEqual(self.get_request(request_id)[1], "Declared")
+        self.assertEqual(self.client.post(payment_url).status_code, 200)
+        message = "Borrower reported a simulated rental payment for Camera. Confirm receipt in Requests."
+        with self.database_connection() as connection:
+            self.assertEqual(
+                connection.execute(
+                    "SELECT user_id FROM notifications WHERE message = ?",
+                    (message,),
+                ).fetchall(),
+                [(self.owner_id,)],
+            )
+        owner_confirmation = f"/requests/{request_id}/confirm-rental-payment"
+        self.assertEqual(self.client.post(owner_confirmation).status_code, 409)
+        self.assertEqual(self.get_request(request_id)[1], "Declared")
+        self.sign_in_as(self.owner_id)
+        self.assertIn(owner_confirmation.encode(), self.client.get("/requests").data)
+        self.assertEqual(self.client.post(owner_confirmation).status_code, 302)
+        self.assertEqual(self.get_request(request_id)[1], "Paid")
+        self.assertEqual(self.client.post(owner_confirmation).status_code, 409)
+
+        # Approval is not allowed until a required deposit is held.
+        response = self.client.post(f"/requests/{request_id}/approve")
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(self.get_request(request_id)[0], "Pending")
+
+        self.sign_in_as(self.borrower_id)
+        self.assertEqual(self.client.post(f"/rentals/{request_id}/report-deposit").status_code, 409)
         # Borrower uploads a real test image
         image_file = io.BytesIO()
         Image.new(
@@ -224,93 +337,51 @@ class RentalWorkflowTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 302)
 
-        # Borrower verifies the inspection
-        response = self.client.post(
-            f"/rentals/{request_id}/verify-inspection"
-        )
-        self.assertEqual(response.status_code, 302)
-
-        # Owner also verifies the inspection
-        self.sign_in_as(self.owner_id)
-        response = self.client.post(
-            f"/rentals/{request_id}/verify-inspection"
-        )
-        self.assertEqual(response.status_code, 302)
-
-
-        self.sign_in_as(self.borrower_id)
-        response = self.client.get(f"/qr-payment/{request_id}")
-        self.assertEqual(response.status_code, 200)
-        self.assertIn(b"no real money is processed", response.data.lower())
-
-        token = campusshare.serializer.dumps(
-            {"request_id": request_id, "borrower_id": self.borrower_id},
-            salt="qr-payment-salt",
-        )
-        response = self.client.post(f"/qr-payment/confirm/{token}")
-        self.assertEqual(response.status_code, 200)
-        self.assertIn(b"Demo payment reported", response.data)
-        self.assertEqual(self.get_request(request_id)[1], "Declared")
-        with self.database_connection() as connection:
-            self.assertEqual(
-                connection.execute(
-                    """
-                    SELECT user_id, message
-                    FROM notifications
-                    WHERE message = 'Borrower reported a simulated rental payment for Camera. Confirm receipt in Requests.'
-                    """
-                ).fetchone(),
-                (self.owner_id, "Borrower reported a simulated rental payment for Camera. Confirm receipt in Requests."),
-            )
-
-        response = self.client.post(f"/qr-payment/confirm/{token}")
-        self.assertEqual(response.status_code, 200)
-        with self.database_connection() as connection:
-            self.assertEqual(
-                connection.execute(
-                    """
-                    SELECT COUNT(*)
-                    FROM notifications
-                    WHERE message = 'Borrower reported a simulated rental payment for Camera. Confirm receipt in Requests.'
-                    """
-                ).fetchone()[0],
-                1,
-            )
-
-        confirm_url = f"/requests/{request_id}/confirm-rental-payment"
-        self.assertEqual(self.client.post(confirm_url).status_code, 409)
-        self.sign_in_as(self.owner_id)
-        self.assertIn(confirm_url.encode(), self.client.get("/requests").data)
-        self.assertEqual(self.client.post(f"/requests/{request_id}/approve").status_code, 409)
-        self.assertEqual(self.client.post(confirm_url).status_code, 302)
-        self.assertEqual(self.client.post(confirm_url).status_code, 409)
-        self.assertEqual(self.get_request(request_id)[1], "Paid")
-
-        # Approval is not allowed until a required deposit is held.
-        response = self.client.post(f"/requests/{request_id}/approve")
-        self.assertEqual(response.status_code, 409)
-        self.assertEqual(self.get_request(request_id)[0], "Pending")
-
-        self.sign_in_as(self.borrower_id)
         self.assertEqual(self.client.post(f"/rentals/{request_id}/report-deposit").status_code, 302)
         self.sign_in_as(self.owner_id)
         response = self.client.post(f"/confirm-deposit/{request_id}")
         self.assertEqual(response.status_code, 302)
 
+        with self.database_connection() as connection:
+            connection.execute(
+                "UPDATE rental_condition_photos SET stage = 'return' "
+                "WHERE borrowing_request_id = ?",
+                (request_id,),
+            )
+        self.assertEqual(self.client.post(f"/requests/{request_id}/approve").status_code, 409)
+        with self.database_connection() as connection:
+            connection.execute(
+                "UPDATE rental_condition_photos SET stage = 'pickup' "
+                "WHERE borrowing_request_id = ?",
+                (request_id,),
+            )
+
         response = self.client.post(f"/requests/{request_id}/approve")
         self.assertEqual(response.status_code, 302)
         self.assertEqual(self.get_request(request_id)[0], "Approved")
+        with self.database_connection() as connection:
+            self.assertIn(
+                (self.borrower_id, "Your borrowing request for Camera was approved. "
+                 "Confirm that you are ready for handover."),
+                connection.execute("SELECT user_id, message FROM notifications").fetchall(),
+            )
         # Approval alone does not permit returns or handover.
+        self.assertNotIn(b"Mark as Returned", self.client.get("/requests").data)
         response = self.client.post(f"/requests/{request_id}/complete")
         self.assertEqual(response.status_code, 409)
         response = self.client.post(f"/requests/{request_id}/confirm-handover")
         self.assertEqual(response.status_code, 409)
         self.sign_in_as(self.borrower_id)
+        self.assertNotIn(b"Return due", self.client.get("/my-rentals").data)
         response = self.client.post(f"/rentals/{request_id}/ready-for-handover")
         self.assertEqual(response.status_code, 302)
         self.sign_in_as(self.owner_id)
         response = self.client.post(f"/requests/{request_id}/confirm-handover")
         self.assertEqual(response.status_code, 302)
+        self.assertIn(b"Mark as Returned", self.client.get("/requests").data)
+        self.sign_in_as(self.borrower_id)
+        self.assertIn(b"Return due", self.client.get("/my-rentals").data)
+        self.sign_in_as(self.owner_id)
         response = self.client.post(f"/requests/{request_id}/complete")
         self.assertEqual(response.status_code, 302)
         with self.database_connection() as connection:
@@ -339,6 +410,50 @@ class RentalWorkflowTests(unittest.TestCase):
                 ),
             )
 
+    def test_rejecting_inspection_notifies_both_students_once(self):
+        with self.database_connection() as connection:
+            request_id = connection.execute(
+                """
+                INSERT INTO borrowing_requests (
+                    equipment_id, borrower_id, start_date, end_date,
+                    status, payment_status, deposit_status, meetup_status, meetup_at
+                )
+                VALUES (?, ?, '2026-11-08', '2026-11-09', 'Pending',
+                        'Unpaid', 'Pending', 'Confirmed', '2026-11-08T09:00')
+                """,
+                (self.equipment_id, self.borrower_id),
+            ).lastrowid
+
+        self.sign_in_as(self.borrower_id)
+        url = f"/rentals/{request_id}/reject-inspection"
+        data = {"inspection_rejection_reason": "The equipment condition was unsuitable."}
+        self.assertEqual(self.client.post(url, data=data).status_code, 302)
+        self.assertEqual(self.client.post(url, data=data).status_code, 409)
+
+        with self.database_connection() as connection:
+            self.assertEqual(
+                connection.execute(
+                    "SELECT status, payment_status, deposit_status "
+                    "FROM borrowing_requests WHERE id = ?",
+                    (request_id,),
+                ).fetchone(),
+                ("Rejected", "Unpaid", "Pending"),
+            )
+            notifications = connection.execute(
+                "SELECT user_id, link FROM notifications"
+            ).fetchall()
+        self.assertCountEqual(
+            notifications,
+            [(self.borrower_id, "/my-rentals"), (self.owner_id, "/requests")],
+        )
+
+        message = b"The equipment inspection was rejected. The rental request is closed."
+        for student_id in (self.borrower_id, self.owner_id):
+            self.sign_in_as(student_id)
+            page = self.client.get("/notifications")
+            self.assertEqual(page.status_code, 200)
+            self.assertEqual(page.data.count(message), 1)
+
     def test_deposit_requires_paid_pending_request_and_can_only_be_held_once(self):
         with self.database_connection() as connection:
             connection.execute(
@@ -364,6 +479,13 @@ class RentalWorkflowTests(unittest.TestCase):
             )
         self.assertEqual(self.client.post(f"/confirm-deposit/{request_id}").status_code, 409)
         self.sign_in_as(self.borrower_id)
+        with self.database_connection() as connection:
+            connection.execute(
+                "INSERT INTO rental_condition_photos "
+                "(borrowing_request_id, uploaded_by, stage, image_path) "
+                "VALUES (?, ?, 'pickup', 'fixture.png')",
+                (request_id, self.borrower_id),
+            )
         self.assertEqual(self.client.post(f"/rentals/{request_id}/report-deposit").status_code, 302)
         self.assertEqual(self.client.post(f"/confirm-deposit/{request_id}").status_code, 403)
         self.sign_in_as(self.owner_id)
@@ -870,8 +992,10 @@ class RentalWorkflowTests(unittest.TestCase):
         self.assertIn(b'value="09:00"', response.data)
 
     def test_daily_late_fee_is_daily_rate_times_days_overdue(self):
+        from campusshare_routes import china_now
+
         overdue_days = 2
-        return_date = date.today() - timedelta(days=overdue_days)
+        return_date = china_now().date() - timedelta(days=overdue_days)
         with self.database_connection() as connection:
             connection.execute(
                 """
@@ -1043,9 +1167,29 @@ class RentalWorkflowTests(unittest.TestCase):
         url = f"/admin/rentals/{rental_id}/unreturned-decision"
         self.sign_in_as(admin_id)
         self.assertEqual(self.client.post(url, data={"decision": "Returned", "reason": "Returned"}).status_code, 409)
-        self.assertEqual(self.client.post(url, data={
+        extension = {
             "decision": "Extended", "reason": "More time agreed", "end_date": new_end,
-        }).status_code, 302)
+        }
+        with self.database_connection() as connection:
+            pending_id = connection.execute(
+                """
+                INSERT INTO borrowing_requests (
+                    equipment_id, borrower_id, start_date, end_date, status
+                ) VALUES (?, ?, ?, ?, 'Pending')
+                """,
+                (self.equipment_id, self.borrower_id, new_end, new_end),
+            ).lastrowid
+        self.assertEqual(self.client.post(url, data=extension).status_code, 409)
+        with self.database_connection() as connection:
+            self.assertEqual(connection.execute(
+                "SELECT status, unreturned_decision FROM borrowing_requests WHERE id = ?",
+                (rental_id,),
+            ).fetchone(), ("Overdue", None))
+            connection.execute(
+                "UPDATE borrowing_requests SET status = 'Cancelled' WHERE id = ?",
+                (pending_id,),
+            )
+        self.assertEqual(self.client.post(url, data=extension).status_code, 302)
         with self.database_connection() as connection:
             self.assertEqual(connection.execute(
                 "SELECT status, end_date, deposit_status FROM borrowing_requests WHERE id = ?",
@@ -1075,7 +1219,9 @@ class RentalWorkflowTests(unittest.TestCase):
             ).fetchone(), ("Completed", "Returned", "Held"))
 
     def test_unreturned_rental_is_marked_overdue_and_can_be_completed(self):
-        yesterday = date.today() - timedelta(days=1)
+        from campusshare_routes import china_now
+
+        yesterday = china_now().date() - timedelta(days=1)
         with self.database_connection() as connection:
             connection.execute(
                 """
@@ -1952,6 +2098,13 @@ class RentalWorkflowTests(unittest.TestCase):
                     (request_id,),
                 )
 
+            with self.database_connection() as connection:
+                connection.execute(
+                    "INSERT INTO rental_condition_photos "
+                    "(borrowing_request_id, uploaded_by, stage, image_path) "
+                    "VALUES (?, ?, 'pickup', 'fixture.png')",
+                    (request_id, self.borrower_id),
+                )
             self.sign_in_as(self.borrower_id)
             self.assertEqual(self.client.post(f"/rentals/{request_id}/report-deposit").status_code, 302)
             self.sign_in_as(self.owner_id)
@@ -2660,6 +2813,12 @@ class RentalWorkflowTests(unittest.TestCase):
         self.assertNotIn("reset-secret-value", joined_logs)
         self.assertNotIn(sensitive_message, joined_logs)
 
+        with campusshare.app.test_request_context("/"), self.assertLogs(
+            "app", level="ERROR"
+        ) as captured_logs:
+            campusshare.internal_server_error(RuntimeError(sensitive_message))
+        self.assertNotIn("reset-secret-value", "\n".join(captured_logs.output))
+
         record = logging.LogRecord(
             "werkzeug",
             logging.INFO,
@@ -2800,6 +2959,12 @@ class RentalWorkflowTests(unittest.TestCase):
             data={"dispute_reason": "The lens cover was already cracked."},
         )
         self.assertEqual(response.status_code, 302)
+        with self.database_connection() as connection:
+            self.assertIn(
+                (self.owner_id, "The borrower disputed the damage report for Camera. "
+                 "Review the dispute before settling the deposit."),
+                connection.execute("SELECT user_id, message FROM notifications").fetchall(),
+            )
 
         self.sign_in_as(self.owner_id)
         with self.database_connection() as connection:
@@ -3464,6 +3629,12 @@ class RentalWorkflowTests(unittest.TestCase):
                         (self.equipment_id,),
                     )
 
+    def test_browse_rejects_page_numbers_outside_sqlite_range(self):
+        response = self.client.get("/browse", query_string={"page": 10**30})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn(b"The requested page number is too large.", response.data)
+        self.assertIn(b"error-container", response.data)
+
     def test_browse_paginates_and_keeps_search_filters(self):
         with self.database_connection() as connection:
             connection.executemany(
@@ -3755,6 +3926,13 @@ class RentalWorkflowTests(unittest.TestCase):
                     (request_id,),
                 )
 
+            with self.database_connection() as connection:
+                connection.execute(
+                    "INSERT INTO rental_condition_photos "
+                    "(borrowing_request_id, uploaded_by, stage, image_path) "
+                    "VALUES (?, ?, 'pickup', 'fixture.png')",
+                    (request_id, self.borrower_id),
+                )
             response = self.client.post(f"/requests/{request_id}/approve")
             self.assertEqual(response.status_code, 302)
 
@@ -3997,8 +4175,56 @@ class RentalWorkflowTests(unittest.TestCase):
                 (request_id, "return_due_tomorrow"),
             )
 
+    def test_scheduled_return_reminder_uses_campus_date(self):
+        with self.database_connection() as connection:
+            connection.execute(
+                """
+                INSERT INTO borrowing_requests (
+                    equipment_id, borrower_id, start_date, end_date, status
+                )
+                VALUES (?, ?, '2026-12-05', '2026-12-08', 'Approved')
+                """,
+                (self.equipment_id, self.borrower_id),
+            )
+
+        instant = datetime(2026, 12, 6, 17, tzinfo=timezone.utc)
+        with patch("rental_reminders.datetime") as clock:
+            clock.now.side_effect = instant.astimezone
+            self.assertEqual(create_due_return_reminders(campusshare.DATABASE), 1)
+
+    def test_hourly_return_reminder_waits_until_24_hours_before_end(self):
+        with self.database_connection() as connection:
+            connection.execute(
+                """
+                INSERT INTO borrowing_requests (
+                    equipment_id, borrower_id, start_date, end_date, status,
+                    price_unit, start_time, end_time, awaiting_handover
+                )
+                VALUES (?, ?, '2026-12-07', '2026-12-07', 'Approved',
+                        'hour', '12:00', '15:00', 0)
+                """,
+                (self.equipment_id, self.borrower_id),
+            )
+
+        campus_timezone = timezone(timedelta(hours=8))
+        with patch("rental_reminders.datetime") as clock:
+            for day, hour, minute, expected in (
+                (6, 8, 0, 0), (6, 14, 59, 0), (6, 15, 0, 1),
+                (6, 16, 0, 0), (7, 15, 0, 0),
+            ):
+                clock.now.return_value = datetime(
+                    2026, 12, day, hour, minute, tzinfo=campus_timezone
+                )
+                with self.subTest(day=day, hour=hour, minute=minute):
+                    self.assertEqual(
+                        create_due_return_reminders(campusshare.DATABASE), expected
+                    )
+
     def test_active_rental_displays_due_date_countdown(self):
-        tomorrow = (date.today() + timedelta(days=1)).isoformat()
+        from campusshare_routes import china_now
+
+        today = china_now().date()
+        tomorrow = (today + timedelta(days=1)).isoformat()
         with self.database_connection() as connection:
             connection.execute(
                 """
@@ -4007,7 +4233,7 @@ class RentalWorkflowTests(unittest.TestCase):
                 )
                 VALUES (?, ?, ?, ?, 'Approved')
                 """,
-                (self.equipment_id, self.borrower_id, date.today().isoformat(),
+                (self.equipment_id, self.borrower_id, today.isoformat(),
                  tomorrow),
             )
 

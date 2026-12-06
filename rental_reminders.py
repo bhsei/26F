@@ -1,4 +1,4 @@
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 import os
 
 from database import connect_database
@@ -6,10 +6,12 @@ from notification_utils import create_notification
 
 
 DATABASE = os.path.join(os.path.dirname(__file__), "campusshare.db")
+CAMPUS_TIMEZONE = timezone(timedelta(hours=8))
 
 
 def create_due_return_reminders(database_path, today=None):
-    today = today or date.today()
+    now = datetime.now(CAMPUS_TIMEZONE)
+    today = today or now.date()
     return_date = (today + timedelta(days=1)).isoformat()
     connection = connect_database(database_path)
     reminders_created = 0
@@ -21,18 +23,33 @@ def create_due_return_reminders(database_path, today=None):
                 borrowing_requests.id,
                 borrowing_requests.borrower_id,
                 borrowing_requests.end_date,
-                equipment.item_name
+                equipment.item_name,
+                CASE WHEN borrowing_requests.price_unit = 'hour'
+                     THEN borrowing_requests.end_time END
             FROM borrowing_requests
             JOIN equipment
                 ON borrowing_requests.equipment_id = equipment.id
             WHERE borrowing_requests.status = 'Approved'
                 AND borrowing_requests.awaiting_handover = 0
-                AND date(borrowing_requests.end_date) = ?
+                AND (
+                    ((COALESCE(borrowing_requests.price_unit, 'day') <> 'hour'
+                      OR borrowing_requests.end_time IS NULL)
+                     AND date(borrowing_requests.end_date) = ?)
+                    OR (borrowing_requests.price_unit = 'hour'
+                        AND datetime(borrowing_requests.end_date || ' ' || borrowing_requests.end_time)
+                            > datetime(?)
+                        AND datetime(borrowing_requests.end_date || ' ' || borrowing_requests.end_time)
+                            <= datetime(?))
+                )
             """,
-            (return_date,),
+            (
+                return_date,
+                now.isoformat(timespec="seconds")[:19],
+                (now + timedelta(hours=24)).isoformat(timespec="seconds")[:19],
+            ),
         ).fetchall()
 
-        for request_id, borrower_id, end_date, item_name in rentals:
+        for request_id, borrower_id, end_date, item_name, end_time in rentals:
             reminder = connection.execute(
                 """
                 INSERT OR IGNORE INTO rental_reminders (
@@ -43,11 +60,14 @@ def create_due_return_reminders(database_path, today=None):
                 (request_id,),
             )
             if reminder.rowcount:
+                deadline = (
+                    f"on {end_date} at {end_time} (Beijing time)"
+                    if end_time else f"tomorrow ({end_date})"
+                )
                 create_notification(
                     connection,
                     borrower_id,
-                    f"Your rental of {item_name} is due for return tomorrow "
-                    f"({end_date}).",
+                    f"Your rental of {item_name} is due for return {deadline}.",
                     "/my-rentals",
                 )
                 reminders_created += 1
@@ -64,7 +84,7 @@ def create_due_return_reminders(database_path, today=None):
 
 def expire_unpaid_requests(database_path, now=None):
     """Expire unpaid requests whose local rental window has begun."""
-    now = now or datetime.now(timezone(timedelta(hours=8)))
+    now = now or datetime.now(CAMPUS_TIMEZONE)
     connection = connect_database(database_path)
     try:
         expired = connection.execute(

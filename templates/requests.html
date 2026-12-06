@@ -483,7 +483,7 @@
     <h4>Equipment Inspection Status</h4>
 
     <p>
-        <strong>Amanda (Owner):</strong>
+        <strong>Owner (optional):</strong>
         {% if request[26] %}
             ✅ Verified
         {% else %}
@@ -492,7 +492,7 @@
     </p>
 
     <p>
-        <strong>Joe (Borrower):</strong>
+        <strong>Borrower:</strong>
         {% if request[27] %}
             ✅ Verified
         {% else %}
@@ -500,14 +500,13 @@
         {% endif %}
     </p>
 
-    {% if request[26] and request[27] %}
+    {% if request[27] %}
         <p style="color: green;">
-            ✅ Both parties have verified the inspection.
+            ✅ The borrower has confirmed the inspection.
         </p>
     {% else %}
         <p>
-            Both parties must confirm the inspection
-            before proceeding to payment and handover.
+            The borrower must confirm the inspection before paying.
         </p>
     {% endif %}
 
@@ -641,7 +640,6 @@
       and request[6] == "Paid"
       and (request[8] <= 0 or request[7] == "Held")
       and request[23] == "Confirmed"
-      and request[26] is not none
       and request[27] is not none %}
 
 <form

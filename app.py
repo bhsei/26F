@@ -840,8 +840,8 @@ def database_error(error):
 @app.errorhandler(500)
 def internal_server_error(error):
     app.logger.error(
-        "Unhandled application error: %s",
-        error
+        "Unhandled application error (%s)",
+        type(error).__name__,
     )
 
     return show_error(

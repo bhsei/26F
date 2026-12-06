@@ -8,10 +8,8 @@ if (-not (Test-Path $pythonPath)) {
     throw "Project Python environment not found: $pythonPath"
 }
 
-$startTime = (Get-Date).Date.AddHours(8)
-if ($startTime -le (Get-Date)) {
-    $startTime = $startTime.AddDays(1)
-}
+$now = Get-Date
+$startTime = $now.Date.AddHours($now.Hour + 1)
 
 $startBoundary = $startTime.ToString("s")
 $escapedPythonPath = [System.Security.SecurityElement]::Escape($pythonPath)
@@ -22,10 +20,14 @@ $taskXml = @"
 <?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Description>Creates in-app CampusShare reminders for rentals due tomorrow.</Description>
+    <Description>Checks hourly for CampusShare return reminders and unpaid request expiry.</Description>
   </RegistrationInfo>
   <Triggers>
     <CalendarTrigger>
+      <Repetition>
+        <Interval>PT1H</Interval>
+        <Duration>P1D</Duration>
+      </Repetition>
       <StartBoundary>$startBoundary</StartBoundary>
       <Enabled>true</Enabled>
       <ScheduleByDay>
@@ -74,5 +76,5 @@ finally {
     }
 }
 
-Write-Output "Daily CampusShare rental reminder task installed for 8:00 AM."
+Write-Output "CampusShare rental reminder task installed to run hourly."
 Write-Output $taskOutput

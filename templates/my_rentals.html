@@ -147,7 +147,8 @@
                 <p>Rental payment reported. Waiting for the owner to confirm receipt.</p>
             {% endif %}
 
-            {% if rental[5] == "Pending" and rental[6] == "Paid" and rental[7] == "Pending" and (rental[11] or 0) > 0 %}
+            {% set pickup_photos = photos_by_rental.get(rental[0], []) | selectattr("stage", "equalto", "pickup") | list %}
+            {% if rental[5] == "Pending" and rental[6] == "Paid" and rental[7] == "Pending" and (rental[11] or 0) > 0 and pickup_photos %}
                 <form method="post" action="{{ url_for('report_deposit', request_id=rental[0]) }}">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button type="submit">Report demo deposit transfer</button>
@@ -254,7 +255,6 @@
     or
     (rental[5] == "Pending"
      and rental[26] == "Confirmed"
-     and rental[30] is not none
      and rental[31] is not none
      and rental[32] is none)
 ) %}
@@ -481,7 +481,6 @@
 
                 </p>
 
-                {% endif %}
                 {% if rental[17] is not none and rental[17] < 0 %}
 
                     <p>
@@ -507,6 +506,7 @@
                         </strong>
                     </p>
 
+                {% endif %}
                 {% endif %}
 
 
@@ -535,7 +535,7 @@
 
     <p>
         After meeting the owner, inspect the equipment
-        together and upload a new inspection photograph.
+        together and confirm whether you want to proceed.
     </p>
 
     <form
@@ -613,11 +613,11 @@
                         <h4>Equipment Condition Inspection</h4>
 
                         <p>
-                            After meeting the owner and inspecting
-                            the equipment, upload photographs showing
-                            its condition before borrowing it.
+                            Upload a photo of the equipment after the rental
+                            fee is paid and before reporting the deposit.
                         </p>
 
+                        {% if rental[6] == "Paid" and rental[7] == "Pending" %}
                         <form
                             action="{{ url_for('upload_pickup_inspection_photo', request_id=rental[0]) }}"
                             method="POST"
@@ -656,6 +656,7 @@
                             </button>
 
                         </form>
+                        {% endif %}
 
 
 <!-- SAVED INSPECTION PHOTOGRAPHS -->

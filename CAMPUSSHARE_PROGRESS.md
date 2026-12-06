@@ -103,7 +103,7 @@ notification for a rental due the following day, run:
 python rental_reminders.py
 ```
 
-On Windows, install a daily 8:00 AM Task Scheduler job after initializing the
+On Windows, install an hourly Task Scheduler job after initializing the
 database by running:
 
 ```powershell

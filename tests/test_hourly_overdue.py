@@ -3,6 +3,7 @@ import unittest
 from datetime import date, datetime, timedelta
 
 import test_app as original_tests
+from campusshare_routes import china_now
 
 
 class HourlyOverdueTests(unittest.TestCase):
@@ -80,7 +81,7 @@ class HourlyOverdueTests(unittest.TestCase):
             ).fetchone()[0]
 
     def test_hourly_rental_overdue_same_day(self):
-        now = datetime.now()
+        now = china_now()
         end_datetime = now - timedelta(minutes=5)
 
         if end_datetime.date() != now.date():
@@ -97,7 +98,7 @@ class HourlyOverdueTests(unittest.TestCase):
         )
 
     def test_hourly_rental_not_overdue_before_end_time(self):
-        now = datetime.now()
+        now = china_now()
         end_datetime = now + timedelta(minutes=30)
 
         if end_datetime.date() != now.date():

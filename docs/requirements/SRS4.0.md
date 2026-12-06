@@ -170,10 +170,10 @@ CampusShare has one account type with a role field. Full detail is in `user-role
 |---|---|---|---|---|
 | FR-EXT-01 | The system shall provide a browser-based user interface for all functions, supported in the current versions of Chrome, Edge, Firefox, and Safari. *(browser list proposed, to confirm; section 6.2, question 13)* | M | To verify | D |
 | FR-EXT-03 | Send account verification, password reset, and opt-in notification emails. If delivery fails, keep the unverified account and show a signup warning, preserve the generic password-reset response for privacy, and keep the in-app notification with a delivery warning. | M | Done | T |
-| FR-EXT-04 | The system shall keep persistent data in one SQLite database file. If the database cannot be opened or written, the system shall show a styled error page and make no partial change. *(error behavior proposed, to confirm)* | M | To verify | T |
+| FR-EXT-04 | The system shall keep persistent data in one SQLite database file. If the database cannot be opened or written, the system shall show a styled error page and make no partial change. *(error behavior proposed, to confirm)* | M | Done | T |
 | FR-EXT-05 | The system shall store uploaded photos on local disk. If a stored photo is missing, the system shall show the page without it instead of failing. *(proposed, to confirm)* | S | To verify | T |
 | FR-EXT-06 | The system shall run return reminders and database backups through scripts started by the operating-system scheduler. The system shall work normally when the scheduler is not set up; reminders and backups then do not run. | S | Partial | I |
-| FR-EXT-07 | The system shall provide the simulated payment as a QR-code link served by the application. Opening the link records the payment as Paid, the link expires after 10 minutes, and no money moves. | M | To verify | T |
+| FR-EXT-07 | The system shall provide simulated payment through a QR-code link served by the application. The signed-in borrower reports payment before the link expires after 10 minutes. The payment remains Declared until the owner confirms receipt, then becomes Paid. No money moves. | M | Done | T |
 
 *FR-EXT-02 note:* withdrawn in v0.4 and moved to the constraints in section 2.5 (section 3.7).
 
@@ -243,11 +243,11 @@ CampusShare has one account type with a role field. Full detail is in `user-role
 | FR-REQ-04 | The system shall reject a request that overlaps an existing pending or approved booking of the same listing. | M | Done | T |
 | FR-REQ-05 | The system shall calculate the rental fee using the saved rate: whole days for daily rentals; whole billable hours for hourly rentals, rounding any partial hour up to the next full hour, with a minimum charge of one hour; and zero for Free listings. The security deposit shall be shown separately and shall not be included in the rental fee. | M | Done | T |
 | FR-REQ-06 | The system shall show the borrower a running cost estimate while they choose dates or times, before they submit. | S | Done | D |
-| FR-REQ-07 | The system shall let an owner reject a request only while it is Pending. The system shall let an owner approve a request only while it is Pending, and only after the borrower has confirmed the inspection (FR-MTG-03), the rental fee is Paid, condition photos are uploaded (FR-MTG-05), and the deposit is Held (FR-PAY-02). | M | To verify | T |
-| FR-REQ-08 | The system shall allow only the status changes shown in section 4.1 and listed in the table below, and shall refuse every other change. | M | Partial | T |
+| FR-REQ-07 | The system shall let an owner reject a request only while it is Pending. The system shall let an owner approve a request only while it is Pending, and only after the borrower has confirmed the inspection (FR-MTG-03), the rental fee is Paid, condition photos are uploaded (FR-MTG-05), and the deposit is Held (FR-PAY-02). | M | Done | T |
+| FR-REQ-08 | The system shall allow only the status changes shown in section 4.1 and listed in the table below, and shall refuse every other change. | M | Done | T |
 | FR-REQ-09 | The system shall allow several non-overlapping bookings of one listing. | S | Done | T |
 | FR-REQ-10 | The system shall show a borrower the time remaining on an approved rental, counted from the owner's confirmation of handover (FR-MTG-07) to the agreed end. | C | To verify | T |
-| FR-REQ-11 | The system shall check for an overlapping booking and save a new request in a single step, so that two simultaneous requests for overlapping times cannot both be saved. | M | To verify | T |
+| FR-REQ-11 | The system shall check for an overlapping booking and save a new request in a single step, so that two simultaneous requests for overlapping times cannot both be saved. | M | Done | T |
 | FR-REQ-12 | The system shall automatically change a rental from Approved to Overdue when the agreed return deadline has passed and the equipment has been handed over but not returned. Daily and hourly rentals shall use China Standard Time (UTC+8). | M | Done | T |
 
 
@@ -264,29 +264,32 @@ CampusShare has one account type with a role field. Full detail is in `user-role
 
 | Change | Governing requirement | Status |
 |---|---|---|
-| Pending to Approved | FR-REQ-07 | To verify |
-| Pending to Rejected | FR-REQ-07, FR-MTG-04, FR-PAY-14 | Partial. The paid-rejection refund path is tested; verify the inspection-failure path separately. |
+| Pending to Approved | FR-REQ-07 | Done |
+| Pending to Rejected | FR-REQ-07, FR-MTG-04, FR-PAY-14 | Done |
+| Pending to Cancelled, if unpaid and no deposit was recorded, by borrower action or expiry | FR-REQ-08 | Done |
 | Approved to Overdue | FR-REQ-12 | Done |
 | Approved to Completed | FR-PAY-03 | Done |
-| Overdue to Completed | FR-PAY-03 | To verify |
+| Overdue to Completed | FR-PAY-03 | Done |
+| Overdue to Approved, after an independent administrator grants a non-overlapping extension | FR-REQ-08 | Done |
+| Overdue to Lost, after an independent administrator decides an unreturned-item review | FR-REQ-08 | Done |
 
 #### 3.2.5 Payment, return, deposit, and damage
 
 | ID | Requirement | Pri | Status | Ver |
 |---|---|---|---|---|
 | FR-PAY-01 | The system shall record the payment status (Unpaid or Paid) of each request. | M | Done | T |
-| FR-PAY-02 | The system shall let the owner mark the deposit as Held only after the rental fee is recorded as Paid and the borrower has paid the deposit. | M | To verify | T |
-| FR-PAY-03 | The system shall let the owner mark an approved or overdue rental as returned (Completed), only after handover has been confirmed (FR-MTG-07). | M | Partial | T |
-| FR-PAY-04 | The system shall calculate a late fee at return as the saved rate multiplied by the whole days after the agreed end date. | M | To verify | T |
+| FR-PAY-02 | The system shall let the owner mark the deposit as Held only after the rental fee is recorded as Paid and the borrower has paid the deposit. | M | Done | T |
+| FR-PAY-03 | The system shall let the owner mark an approved or overdue rental as returned (Completed), only after handover has been confirmed (FR-MTG-07). | M | Done | T |
+| FR-PAY-04 | The system shall calculate a late fee at return as the saved rate multiplied by the whole days after the agreed end date. | M | Done | T |
 | FR-PAY-05 | The system shall let the owner record the item's condition on return as Good Condition, or as Damaged with a description and a non-negative charge within the held deposit. | M | Done | T |
 | FR-PAY-06 | The system shall let the owner record the refund of the full deposit only when the rental is Completed, the deposit is Held, and the condition is Good Condition. | M | Done | T |
 | FR-PAY-07 | The system shall apply a damage charge against the held deposit only after the 48-hour review period has ended without a dispute, or after a dispute has been resolved (FR-PAY-08). | S | To verify | T |
 | FR-PAY-08 | The system shall let the borrower view a damage report and dispute it within 48 hours of the report being recorded. If the borrower disputes it, the owner shall review the dispute, revise or uphold the charge, and the outcome shall be recorded (see FR-ADM-03 and section 6.2, question 9). | S | Partial | T |
 | FR-PAY-11 | The system shall let the borrower pay a late fee after the rental is completed. | S | To verify | T |
 | FR-PAY-12 | The system shall not let a rental with a price above zero be marked returned until its payment is recorded as Paid. | M | Done | T |
-| FR-PAY-13 | The system shall show the rental fee and the security deposit as separate amounts, state that the deposit is not part of the rental fee, and let the borrower pay in this order: the rental fee after confirming to proceed (FR-MTG-03), then condition photos (FR-MTG-05), then the deposit. | M | To verify | T |
+| FR-PAY-13 | The system shall show the rental fee and the security deposit as separate amounts, state that the deposit is not part of the rental fee, and let the borrower pay in this order: the rental fee after confirming to proceed (FR-MTG-03), then condition photos (FR-MTG-05), then the deposit. | M | Done | T |
 | FR-PAY-14 | The system shall refund the rental fee and release the deposit if the owner rejects a request after the borrower has paid. | M | Done | T |
-| FR-PAY-15 | The system shall refund the remaining deposit (the held deposit minus the settled damage charge) to the borrower after a damage charge is settled. | M | To verify | T |
+| FR-PAY-15 | The system shall refund the remaining deposit (the held deposit minus the settled damage charge) to the borrower after a damage charge is settled. | M | Done | T |
 
 *FR-PAY-03 team comment:* Need to work on the Overdue module.
 
@@ -324,7 +327,7 @@ CampusShare has one account type with a role field. Full detail is in `user-role
 
 | ID | Requirement | Pri | Status | Ver |
 |---|---|---|---|---|
-| FR-NTF-01 | The system shall create a notification for the relevant user when a request is received, approved, or rejected, and when a rental is paid, returned, assessed for damage, disputed, or overdue. | M | Partial | T |
+| FR-NTF-01 | The system shall create a notification for the relevant user when a request is received, approved, or rejected, and when a rental is paid, returned, assessed for damage, disputed, or overdue. | M | Done | T |
 | FR-NTF-02 | The system shall create a notification when a user receives a new message. | M | Done | T |
 | FR-NTF-03 | The system shall let a user mark their own notifications as read. | M | Done | T |
 | FR-NTF-04 | The system shall remind a borrower 24 hours before the end date and when a rental becomes overdue. | S | Partial | T |
@@ -355,13 +358,13 @@ CampusShare has one account type with a role field. Full detail is in `user-role
 
 | ID | Requirement | Pri | Status | Ver |
 |---|---|---|---|---|
-| FR-MTG-01 | After a borrower submits a request, the system shall prompt the borrower and the owner to arrange a physical meetup, and shall let the owner either reject the request or schedule the meetup and inspection. | M | To verify | T |
-| FR-MTG-02 | The system shall let the borrower confirm the scheduled meetup and inspection. | M | To verify | T |
-| FR-MTG-03 | After the inspection, the system shall let the borrower confirm whether to proceed with the rental, and shall not accept payment or approval before that confirmation. | M | To verify | T |
-| FR-MTG-04 | If the inspection fails or the borrower decides not to proceed, the system shall change the request from Pending to Rejected, notify both parties, and record no payment or deposit. | M | Partial | T |
+| FR-MTG-01 | After a borrower submits a request, the system shall prompt the borrower and the owner to arrange a physical meetup, and shall let the owner either reject the request or schedule the meetup and inspection. | M | Done | T |
+| FR-MTG-02 | The system shall let the borrower confirm the scheduled meetup and inspection. | M | Done | T |
+| FR-MTG-03 | After the inspection, the system shall let the borrower confirm whether to proceed with the rental, and shall not accept payment or approval before that confirmation. | M | Done | T |
+| FR-MTG-04 | If the inspection fails or the borrower decides not to proceed, the system shall change the request from Pending to Rejected, notify both parties, and record no payment or deposit. | M | Done | T |
 | FR-MTG-05 | After the borrower has paid the rental fee, the system shall let the borrower upload photos of the item's condition (JPG, PNG, or WebP, at most 5 MB, checked by file content). The photos shall be linked to the request, visible to the borrower, the owner, and an administrator handling a dispute, and kept with the request so that they can be compared with the condition on return. | S | To verify | T |
-| FR-MTG-06 | After approval, the system shall let the borrower confirm that they are ready to receive the item. | M | To verify | T |
-| FR-MTG-07 | After approval, the system shall let the owner confirm that the item was handed over, shall start the rental countdown at that moment, and shall not offer Mark as Returned before handover is confirmed. | M | To verify | T |
+| FR-MTG-06 | After approval, the system shall let the borrower confirm that they are ready to receive the item. | M | Done | T |
+| FR-MTG-07 | After approval, the system shall let the owner confirm that the item was handed over, shall start the rental countdown at that moment, and shall not offer Mark as Returned before handover is confirmed. | M | Done | T |
 
 *Prototype state:* Appendix A, G-31 records the meetup prompt and the condition photos as resolved, the borrower's confirmation to proceed as not resolved, and the rest as in development. The file size limit in FR-MTG-05 is taken from FR-LST-07.
 
@@ -384,7 +387,7 @@ CampusShare has one account type with a role field. Full detail is in `user-role
 | SEC-11 | The system shall make password-reset links single-use and shall not reveal whether an email is registered. | M | Done | T |
 | SEC-12 | The system shall bind the development server to the local machine only, and shall be served over HTTPS in deployment. | M | Partial | I |
 | SEC-13 | The system shall show other users only a name, not an email address or student ID. | M | Done | T |
-| SEC-14 | The system shall not write secrets, tokens, or reset links to logs or consoles. | M | Partial | T |
+| SEC-14 | The system shall not write secrets, tokens, or reset links to logs or consoles. | M | Done | T |
 | SEC-15 | The system shall escape user-supplied text on every page to prevent script injection. | M | Done | I |
 | SEC-16 | The system shall log security-relevant events (failed logins, approvals, deposit changes, damage decisions, dispute decisions) without recording credentials or personal text. | S | Done | T |
 
@@ -448,7 +451,7 @@ Allowed values:
 
 | Field | Values |
 |---|---|
-| Request status | Pending, Approved, Rejected, Overdue, Completed |
+| Request status | Pending, Approved, Rejected, Overdue, Completed, Cancelled, Lost |
 | Payment status | Unpaid, Paid |
 | Deposit status | Pending (not yet paid), Held, Refunded (the full deposit, or what remains after a damage charge, has been returned), Settled (a damage charge has been applied to the deposit) *(meaning of Refunded and Settled proposed, to confirm)* |
 | Damage status | Not Checked, Good Condition, Damaged |
@@ -517,6 +520,7 @@ stateDiagram-v2
 
     Pending --> Rejected: owner rejects, inspection fails, borrower does not proceed, or owner rejects after payment with refund
     Pending --> Approved: owner approves after inspection, payment, photos, and deposit
+    Pending --> Cancelled: unpaid request expires or borrower cancels
 
     state Approved {
         state "Awaiting handover" as AwaitingHandover
@@ -528,6 +532,8 @@ stateDiagram-v2
     Approved --> Overdue: end date passes without return (automatic)
     Approved --> Completed: owner marks item returned
     Overdue --> Completed: owner marks item returned, late fee applied
+    Overdue --> Approved: administrator grants a non-overlapping extension
+    Overdue --> Lost: administrator resolves the review as lost
 
     state Completed {
         state "Condition checked on return" as ConditionChecked
@@ -546,6 +552,8 @@ stateDiagram-v2
 
     Rejected --> [*]
     Completed --> [*]
+    Cancelled --> [*]
+    Lost --> [*]
 ```
 
 | Stage | Request status | Payment | Deposit status | Requirements |
@@ -740,7 +748,7 @@ The original v0.3 reviewer run on 2026-10-27 (Linux, Python 3.12) contained 76 p
 | TC-18 Try to refund the deposit when the condition is Damaged, then when it is Good Condition and the rental is Completed | FR-PAY-06 | Refused when Damaged; accepted when Good Condition |
 | TC-19 Start the application without a secret key configured | SEC-04 | The application refuses to start |
 | TC-20 Request 90 minutes, then 30 minutes, of an hourly item at 10 per hour | FR-REQ-05 | Totals are 20 and 10, respectively, because partial hours are rounded up. |
-| TC-21 Report a failed inspection after the meetup | FR-MTG-04, FR-REQ-08 | Request becomes Rejected; no payment or deposit is recorded |
+| TC-21 Report a failed inspection after the meetup | FR-MTG-04, FR-REQ-08 | Request becomes Rejected, both students receive a notification, and no payment or deposit is recorded |
 | TC-22 Owner tries to approve before the fee is Paid, and before the deposit is Held | FR-REQ-07, FR-PAY-02 | Approval refused both times |
 | TC-23 Owner rejects after the borrower has paid | FR-PAY-14 | Request Rejected; rental fee refunded and deposit released |
 | TC-24 Submit two overlapping requests at the same moment | FR-REQ-11, FR-REQ-04 | Only one request is saved |
@@ -751,7 +759,7 @@ The original v0.3 reviewer run on 2026-10-27 (Linux, Python 3.12) contained 76 p
 | TC-29 Owner edits a listing that has a Pending request | FR-LST-09 | Edit refused |
 | TC-30 Open the main pages in Chrome, Edge, Firefox, and Safari | FR-EXT-01 | Pages work in each browser |
 | TC-31 Real email delivery using the demo SMTP configuration | FR-EXT-03, FR-AUTH-06, FR-AUTH-07 | Register with a test Beihang inbox; receive the verification email and a resend, confirm the account, receive and use a reset link, then opt in and receive a notification email. Record the commit and results without copying links or credentials. |
-| TC-32 Request an item, wait for the QR link to expire (10 minutes), then open it | FR-EXT-07 | Payment is not recorded |
+| TC-32 As the borrower, open an expired QR link and attempt to confirm payment | FR-EXT-07 | The link is rejected after 10 minutes and payment is not recorded |
 
 *TC-18 to TC-32 were introduced in v0.4. Some functions are covered by automated tests, but completion of the individual manual acceptance tests has not been established for every case. Record manual outcomes separately rather than treating the successful automated suite as proof of every manual case.*
 
@@ -763,10 +771,10 @@ This table links every requirement to the evidence recorded for it. The historic
 |---|---|---|---|---|
 | FR-EXT-01 | D | To verify | Manual: TC-30 (new, not yet run) | Run the test case |
 | FR-EXT-03 | T | Done | All three email types reached a Beihang inbox. Simulated outage tests verified the signup warning, password-reset privacy, and the delivery warning on a saved in-app notification. | None |
-| FR-EXT-04 | T | To verify | None recorded | Add a test case or record an inspection result |
+| FR-EXT-04 | T | Done | Automated: test_database_open_failure_shows_styled_error_for_signed_in_user and test_failed_listing_insert_rolls_back_database_changes | None |
 | FR-EXT-05 | T | To verify | None recorded | Add a test case or record an inspection result |
 | FR-EXT-06 | I | Partial | None recorded | Add a test case or record an inspection result |
-| FR-EXT-07 | T | To verify | Manual: TC-32 (not yet confirmed) | Run the test case |
+| FR-EXT-07 | T | Done | `test_borrower_request_approval_and_demo_payment` verifies expiry, read-only link opening, borrower-only reporting, owner-only receipt confirmation, and duplicate submission handling. | None |
 | FR-AUTH-01 | T | Done | Automated tests, topic: registration and email verification | Name the automated test that covers it |
 | FR-AUTH-02 | T | Done | Manual: TC-01; Automated tests, topic: registration and email verification | None |
 | FR-AUTH-03 | T | Done | Automated tests, topic: registration and email verification | Name the automated test that covers it |
@@ -794,25 +802,25 @@ This table links every requirement to the evidence recorded for it. The historic
 | FR-REQ-04 | T | Done | Manual: TC-06, TC-24; Automated tests, topic: listing and rental validation | None |
 | FR-REQ-05 | T | Done | Automated tests cover daily pricing and hourly pricing rounded up to whole hours. TC-05 and TC-20 describe the expected results. | Confirm the billing rule with the team. |
 | FR-REQ-06 | D | Done | Section 5.2: Read the script in `item_details.html` | None |
-| FR-REQ-07 | T | To verify | Manual: TC-22; Automated tests, topic: status transitions | None |
-| FR-REQ-08 | T | Partial | Manual: TC-07, TC-21; Automated tests, topic: status transitions | None |
+| FR-REQ-07 | T | Done | Automated: test_borrower_request_approval_and_demo_payment, test_owner_can_reject_pending_request, and test_rental_status_routes_reject_disallowed_transitions | None |
+| FR-REQ-08 | T | Done | Automated tests cover guarded transitions, approval, inspection rejection, unpaid cancellation and expiry, overdue returns, and administrator decisions for extensions and lost items. | None |
 | FR-REQ-09 | T | Done | Automated tests, topic: listing and rental validation | Name the automated test that covers it |
 | FR-REQ-10 | T | To verify | None recorded | Add a test case or record an inspection result |
-| FR-REQ-11 | T | To verify | Manual: TC-24 (new, not yet run) | Run the test case |
+| FR-REQ-11 | T | Done | Automated: test_only_one_simultaneous_overlapping_request_is_saved | None |
 | FR-REQ-12 | T | Done | Automated tests passed: test_unreturned_rental_is_marked_overdue_and_can_be_completed (tests/test_app.py), plus 3 tests in tests/test_hourly_overdue.py covering overdue detection, deadlines, and handover. | None |
 | FR-PAY-01 | T | Done | Automated tests, topic: payment, deposit and damage handling | Name the automated test that covers it |
-| FR-PAY-02 | T | To verify | Manual: TC-22; Automated tests, topic: payment, deposit and damage handling | None |
-| FR-PAY-03 | T | Partial | Manual: TC-28; Automated tests, topic: payment, deposit and damage handling | None |
-| FR-PAY-04 | T | To verify | Manual: TC-08; Automated tests, topic: late fees | None |
+| FR-PAY-02 | T | Done | Automated: test_deposit_requires_paid_pending_request_and_can_only_be_held_once and test_borrower_request_approval_and_demo_payment | None |
+| FR-PAY-03 | T | Done | Automated: `test_borrower_request_approval_and_demo_payment`, `test_unreturned_rental_is_marked_overdue_and_can_be_completed` | None |
+| FR-PAY-04 | T | Done | Automated: test_daily_late_fee_is_daily_rate_times_days_overdue and test_hourly_late_fee_uses_hourly_rate_once_per_late_day | None |
 | FR-PAY-05 | T | Done | Manual: TC-09; Automated tests, topic: payment, deposit and damage handling | None |
 | FR-PAY-06 | T | Done | Manual: TC-18; Automated tests, topic: payment, deposit and damage handling | None |
 | FR-PAY-07 | T | To verify | Manual: TC-25; Automated tests, topic: payment, deposit and damage handling | None |
 | FR-PAY-08 | T | Partial | Manual: TC-25, TC-26; Automated tests, topic: disputes | None |
 | FR-PAY-11 | T | To verify | None recorded | Add a test case or record an inspection result |
 | FR-PAY-12 | T | Done | Automated tests, topic: payment, deposit and damage handling | Name the automated test that covers it |
-| FR-PAY-13 | T | To verify | None recorded | Add a test case or record an inspection result |
+| FR-PAY-13 | T | Done | `test_borrower_request_approval_and_demo_payment` checks the separate amounts, rejects pickup photos before rental payment and deposit reporting before photos, and completes the steps in order. | None |
 | FR-PAY-14 | T | Done | Automated: `test_paid_pending_rejection_refunds_payment_and_held_deposit` | None |
-| FR-PAY-15 | T | To verify | None recorded | Add a test case or record an inspection result |
+| FR-PAY-15 | T | Done | Automated: test_owner_can_record_and_settle_damage_within_deposit | None |
 | FR-RAT-01 | T | Done | Automated tests, topic: ratings | Name the automated test that covers it |
 | FR-RAT-02 | T | Done | Automated tests, topic: ratings | Name the automated test that covers it |
 | FR-RAT-03 | T | Done | Automated tests, topic: ratings | Name the automated test that covers it |
@@ -823,10 +831,10 @@ This table links every requirement to the evidence recorded for it. The historic
 | FR-MSG-04 | T | Done | Automated: `test_only_message_sender_can_delete_message` | None |
 | FR-MSG-05 | T | Done | Manual: TC-14; Section 5.2: Reviewer script: button present; message sent; owner notified | None |
 | FR-MSG-06 | T | Done | Section 5.2: Read `requests.html` and the route | None |
-| FR-NTF-01 | T | Partial | Automated tests, topic: notifications and email | Name the automated test that covers it |
+| FR-NTF-01 | T | Done | Verified request, approval, payment, and return in test_borrower_request_approval_and_demo_payment; rejection in test_owner_can_reject_pending_request; damage and dispute in test_owner_can_record_and_settle_damage_within_deposit; and overdue in test_unreturned_rental_is_marked_overdue_and_can_be_completed. | None |
 | FR-NTF-02 | T | Done | Section 5.2: Reviewer script: unread count rose to 1, then cleared when the owner opened the chat; Automated tests, topic: notifications and email | None |
 | FR-NTF-03 | T | Done | Automated tests, topic: notifications and email | Name the automated test that covers it |
-| FR-NTF-04 | T | Partial | Automated tests, topic: return reminders | Name the automated test that covers it |
+| FR-NTF-04 | T | Partial | Automated: `test_hourly_return_reminder_waits_until_24_hours_before_end`, `test_return_reminder_is_created_once_for_rental_due_tomorrow`, and `test_unreturned_rental_is_marked_overdue_and_can_be_completed` | Verify the hourly scheduler on the deployment host. Date-only rentals still use a day-before reminder. |
 | FR-NTF-05 | D | Partial | None recorded | Add a test case or record an inspection result |
 | FR-NTF-06 | T | Done | Manual: TC-14, TC-15; Section 5.2: Reviewer script: unread count rose to 1, then cleared when the owner opened the chat | None |
 | FR-NTF-07 | T | Done | Section 5.2: Read the code | None |
@@ -834,13 +842,13 @@ This table links every requirement to the evidence recorded for it. The historic
 | FR-ADM-02 | T | Done | Automated tests, topic: administrator actions | Name the automated test that covers it |
 | FR-ADM-03 | T | To verify | Automated tests, topic: administrator actions | Name the automated test that covers it |
 | FR-ADM-04 | T | Done | Automated tests, topic: administrator actions | Name the automated test that covers it |
-| FR-MTG-01 | T | To verify | None recorded | Add a test case or record an inspection result |
-| FR-MTG-02 | T | To verify | None recorded | Add a test case or record an inspection result |
-| FR-MTG-03 | T | To verify | None recorded | Add a test case or record an inspection result |
-| FR-MTG-04 | T | Partial | Inspection: `reject_equipment_inspection` changes a confirmed, unpaid request from Pending to Rejected | Add notifications for both parties and run TC-21 |
+| FR-MTG-01 | T | Done | Automated: test_borrower_request_approval_and_demo_payment and test_owner_can_reject_pending_request | None |
+| FR-MTG-02 | T | Done | Automated: `test_borrower_request_approval_and_demo_payment` | None |
+| FR-MTG-03 | T | Done | `test_borrower_request_approval_and_demo_payment` verifies that payment is initially blocked, then goes through after borrower confirmation without separate owner verification. | None |
+| FR-MTG-04 | T | Done | Automated: `test_rejecting_inspection_notifies_both_students_once` | None |
 | FR-MTG-05 | T | To verify | None recorded | Add a test case or record an inspection result |
-| FR-MTG-06 | T | To verify | None recorded | Add a test case or record an inspection result |
-| FR-MTG-07 | T | To verify | Manual: TC-28 (new, not yet run) | Run the test case |
+| FR-MTG-06 | T | Done | Automated: `test_handover_roles_and_replay_are_enforced` | None |
+| FR-MTG-07 | T | Done | Automated: `test_borrower_request_approval_and_demo_payment` | None |
 | SEC-01 | T | Done | Manual: TC-02, TC-27; Automated tests, topic: registration and email verification | None |
 | SEC-02 | T | Done | Automated tests, topic: password rules | Name the automated test that covers it |
 | SEC-03 | I | Done | Inspection: registration and reset in `campusshare_routes.py` use Werkzeug's salted password hashes | None |
@@ -848,13 +856,13 @@ This table links every requirement to the evidence recorded for it. The historic
 | SEC-05 | T | Done | Manual: TC-11; Automated tests, topic: CSRF | None |
 | SEC-06 | T | Done | Automated tests, topic: sessions and cookies | Name the automated test that covers it |
 | SEC-07 | T | Done | Manual: TC-12; Automated tests, topic: login lockout | None |
-| SEC-08 | T | Partial | Manual: TC-10 | None |
-| SEC-09 | T | Partial | Automated tests, topic: listing and rental validation | Name the automated test that covers it |
+| SEC-08 | T | Partial | Manual: TC-10. Automated: the rental workflow checks that only the signed-in borrower can confirm a QR payment. | Verify remaining owner-only and borrower-only actions. |
+| SEC-09 | T | Partial | Automated: `test_browse_rejects_page_numbers_outside_sqlite_range` verifies a styled error for an oversized page number. Existing tests cover listing and rental validation. | Verify remaining forms and query parameters. |
 | SEC-10 | I | Done | Section 5.2: Searched the code; none found | None |
 | SEC-11 | T | Done | Automated: `test_password_reset_link_can_only_be_used_once`, `test_forgot_password_handles_unknown_and_registered_emails` | None |
-| SEC-12 | I | Partial | None recorded | Add a test case or record an inspection result |
+| SEC-12 | I | Partial | Inspection: the development entry point in `app.py` binds to `127.0.0.1` with debug disabled. | Verify HTTPS on the deployed site. |
 | SEC-13 | T | Done | None recorded | Add a test case or record an inspection result |
-| SEC-14 | T | Partial | None recorded | Add a test case or record an inspection result |
+| SEC-14 | T | Done | Automated: test_exception_and_access_logs_do_not_expose_tokens and test_password_reset_email_failure_is_logged_without_account_disclosure | None |
 | SEC-15 | I | Done | Manual: TC-13; Section 5.2: No `safe` filter or `render_template_string` found | None |
 | SEC-16 | T | Done | Automated: `test_security_relevant_actions_are_logged_without_credentials` | None |
 | NFR-PERF-01 | T | Partial | Section 5.2: Reviewer ran `performance_test.py` | None |
@@ -897,7 +905,7 @@ The decisions below are settled by the implementation or by the team's review of
 | 7 | Resolved: a successful password reset invalidates the link. | SEC-11 |
 | 8 | Which `Partial` and `To verify` items will be finished before Week 16? | Fixes the scope for the demonstration |
 | 9 | Who decides a damage dispute: the owner alone, or the administrator when the owner and borrower do not agree? | FR-PAY-08 and FR-ADM-03 currently describe different deciders |
-| 10 | Does handover need inspection approval from both the borrower and the owner, or from the borrower only? | The code is reported to need both; FR-MTG-03 names only the borrower |
+| 10 | Resolved in the local implementation: borrower confirmation is required for payment and approval. The owner may also record an inspection confirmation. | FR-MTG-03 |
 | 11 | Are the proposed data retention periods in section 3.6 acceptable? | Fixes FR-DAT-01 and FR-DAT-02 |
 | 12 | Should CampusShare continue charging hourly rentals by rounding up to the next full hour, or should the team introduce per-minute pricing? | FR-REQ-05 and TC-20; the current system uses whole-hour billing. |
 | 13 | Which browsers must the demonstration support? | Fixes FR-EXT-01 and TC-30 |

@@ -1175,6 +1175,8 @@ def list_item():
         description = request.form.get("description", "").strip()
         condition = request.form.get("condition", "").strip()
         sharing_type = request.form.get("sharing_type", "").strip()
+        if sharing_type not in {"Free", "Paid"}:
+            return error_response("Choose Free or Paid as the sharing type.")
         price_unit = request.form.get("price_unit", "day")
         if price_unit not in {"day", "hour"}:
             return error_response("Choose a valid rental pricing unit.")
@@ -2925,6 +2927,9 @@ def edit_listing(equipment_id):
         description = request.form.get("description", "").strip()
         condition = request.form.get("condition", "").strip()
         sharing_type = request.form.get("sharing_type", "").strip()
+        if sharing_type not in {"Free", "Paid"}:
+            connection.close()
+            return error_response("Choose Free or Paid as the sharing type.")
         price_unit = request.form.get("price_unit", "day")
         if price_unit not in {"day", "hour"}:
             connection.close()

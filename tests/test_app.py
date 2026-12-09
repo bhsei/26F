@@ -3550,6 +3550,27 @@ class RentalWorkflowTests(unittest.TestCase):
                 0,
             )
 
+    def test_only_listing_owner_can_open_edit_save_or_delete(self):
+        self.sign_in_as(self.borrower_id)
+        edit_url = f"/edit-listing/{self.equipment_id}"
+        self.assertEqual(self.client.get(edit_url).status_code, 404)
+        self.assertEqual(
+            self.client.post(edit_url, data=self.listing_form_data()).status_code,
+            404,
+        )
+        self.assertEqual(
+            self.client.post(f"/delete-listing/{self.equipment_id}").status_code,
+            404,
+        )
+        with self.database_connection() as connection:
+            self.assertEqual(connection.execute(
+                "SELECT item_name, is_removed FROM equipment WHERE id = ?",
+                (self.equipment_id,),
+            ).fetchone(), ("Camera", 0))
+
+        self.sign_in_as(self.owner_id)
+        self.assertEqual(self.client.get(edit_url).status_code, 200)
+
     def test_non_owner_cannot_approve_and_pending_history_blocks_listing_delete(self):
         self.sign_in_as(self.borrower_id)
         response = self.client.post(
@@ -4241,6 +4262,16 @@ class RentalWorkflowTests(unittest.TestCase):
         response = self.client.get("/my-rentals")
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"Return due tomorrow", response.data)
+
+    def test_listing_forms_reject_unknown_sharing_type(self):
+        self.sign_in_as(self.owner_id)
+        for path in ("/list-item", f"/edit-listing/{self.equipment_id}"):
+            with self.subTest(path=path):
+                response = self.client.post(
+                    path, data=self.listing_form_data(sharing_type="Unknown")
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertIn(b"Choose Free or Paid", response.data)
 
     def test_invalid_listing_amount_returns_styled_validation_error(self):
         self.sign_in_as(self.owner_id)

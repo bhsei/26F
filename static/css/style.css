@@ -1222,7 +1222,7 @@ footer {
         flex: 1;
         justify-content: flex-end;
         align-items: center;
-        flex-wrap: nowrap;
+        flex-wrap: wrap;
         gap: 8px;
         min-width: 0;
     }

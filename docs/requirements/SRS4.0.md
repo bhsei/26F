@@ -168,7 +168,7 @@ CampusShare has one account type with a role field. Full detail is in `user-role
 
 | ID | Requirement | Pri | Status | Ver |
 |---|---|---|---|---|
-| FR-EXT-01 | The system shall provide a browser-based user interface for all functions, supported in the current versions of Chrome, Edge, Firefox, and Safari. *(browser list proposed, to confirm; section 6.2, question 13)* | M | To verify | D |
+| FR-EXT-01 | The system shall provide a browser-based user interface for all functions, supported in the current versions of Chrome, Edge, Firefox, and Safari. (desktop Safari required; see section 6.2, question 13) | M | To verify | D |
 | FR-EXT-03 | Send account verification, password reset, and opt-in notification emails. If delivery fails, keep the unverified account and show a signup warning, preserve the generic password-reset response for privacy, and keep the in-app notification with a delivery warning. | M | Done | T |
 | FR-EXT-04 | The system shall keep persistent data in one SQLite database file. If the database cannot be opened or written, the system shall show a styled error page and make no partial change. *(error behavior proposed, to confirm)* | M | Done | T |
 | FR-EXT-05 | The system shall store uploaded photos on local disk. If a stored photo is missing, the system shall show the page without it instead of failing. *(proposed, to confirm)* | S | To verify | T |
@@ -192,14 +192,14 @@ CampusShare has one account type with a role field. Full detail is in `user-role
 | FR-AUTH-03 | The system shall reject registration if the email or student ID is already registered. | M | Done | T |
 | FR-AUTH-04 | The system shall let a user with a verified, non-suspended account log in with email and password, ignoring letter case in the email. | M | Done | T |
 | FR-AUTH-05 | The system shall end the user's session on logout, and logout shall require a form submission protected against forgery. | M | Done | T |
-| FR-AUTH-06 | The system shall let a user reset a forgotten password using a link sent to the registered email, valid for 30 minutes and usable once. | M | Partial | T |
+| FR-AUTH-06 | The system shall let a user reset a forgotten password using a link sent to the registered email, valid for 30 minutes and usable once. | M | Done | T |
 | FR-AUTH-07 | The system shall let a user request a new verification email, limited to three requests per email or source IP address per hour. | S | Partial | T |
 
-*FR-AUTH-06 delivery check:* Verify delivery to a real inbox using the demo SMTP configuration (FR-EXT-03).
+*FR-AUTH-06 delivery check:* CampusShare delivered a reset link to a Beihang inbox in the local demo on 2026-12-09.
 
 *FR-AUTH-07 note:* Automated tests cover resend throttling and the generic response. Status remains Partial until a resent link arrives in a real inbox and activates the account.
 
-*FR-AUTH-06 note:* The link expires after 30 minutes. A successful reset invalidates it. Automated tests cover expiration and single use. Status remains Partial pending real-inbox delivery.
+*FR-AUTH-06 note:* The link expires after 30 minutes. A successful reset invalidates it. Automated tests cover expiration and single use. The local demo confirmed delivery to a real inbox.
 
 #### 3.2.2 Equipment listings
 
@@ -385,7 +385,7 @@ CampusShare has one account type with a role field. Full detail is in `user-role
 | SEC-09 | The system shall validate all input on the server (types, ranges, dates, lengths) and respond with a clear, styled error page instead of failing. | M | Partial | T |
 | SEC-10 | The system shall use parameterized database queries for all data access. | M | Done | I |
 | SEC-11 | The system shall make password-reset links single-use and shall not reveal whether an email is registered. | M | Done | T |
-| SEC-12 | The system shall bind the development server to the local machine only, and shall be served over HTTPS in deployment. | M | Partial | I |
+| SEC-12 | The system shall bind the development server to the local machine only, and shall be served over HTTPS in deployment. | M | Done | I |
 | SEC-13 | The system shall show other users only a name, not an email address or student ID. | M | Done | T |
 | SEC-14 | The system shall not write secrets, tokens, or reset links to logs or consoles. | M | Done | T |
 | SEC-15 | The system shall escape user-supplied text on every page to prevent script injection. | M | Done | I |
@@ -769,7 +769,7 @@ This table links every requirement to the evidence recorded for it. The historic
 
 | Requirement | Ver | Status | Recorded evidence | Action |
 |---|---|---|---|---|
-| FR-EXT-01 | D | To verify | Manual: TC-30 (new, not yet run) | Run the test case |
+| FR-EXT-01 | D | To verify | Manual (2026-12-09): login, Dashboard, and Browse worked in Chrome and Edge. The Edge dashboard logo was visible after the menu fix. Login and Browse worked in mobile Safari and Firefox. | Desktop Safari is required. Test the main pages in Safari on a Mac. |
 | FR-EXT-03 | T | Done | All three email types reached a Beihang inbox. Simulated outage tests verified the signup warning, password-reset privacy, and the delivery warning on a saved in-app notification. | None |
 | FR-EXT-04 | T | Done | Automated: test_database_open_failure_shows_styled_error_for_signed_in_user and test_failed_listing_insert_rolls_back_database_changes | None |
 | FR-EXT-05 | T | To verify | None recorded | Add a test case or record an inspection result |
@@ -780,7 +780,7 @@ This table links every requirement to the evidence recorded for it. The historic
 | FR-AUTH-03 | T | Done | Automated tests, topic: registration and email verification | Name the automated test that covers it |
 | FR-AUTH-04 | T | Done | Automated tests, topic: registration and email verification | Name the automated test that covers it |
 | FR-AUTH-05 | T | Done | Automated tests, topic: CSRF | Name the automated test that covers it |
-| FR-AUTH-06 | T | Partial | Automated: `test_expired_password_reset_link_is_rejected`, `test_password_reset_link_can_only_be_used_once` | Verify delivery to a real inbox (FR-EXT-03) |
+| FR-AUTH-06 | T | Done | Automated: `test_expired_password_reset_link_is_rejected`, `test_password_reset_link_can_only_be_used_once` | Manual: reset email received in a Beihang inbox and reset confirmed in the local demo (2026-12-09) |
 | FR-AUTH-07 | T | Partial | Automated: `test_verification_resends_are_limited_per_email_and_ip`, `test_verification_resends_limited_across_different_ips`, `test_resend_verification_response_does_not_disclose_account_status` | Verify resend delivery in TC-31 |
 | FR-LST-01 | T | Done | None recorded | Add a test case or record an inspection result |
 | FR-LST-02 | T | Done | Automated tests, topic: listing and rental validation | Name the automated test that covers it |
@@ -856,11 +856,11 @@ This table links every requirement to the evidence recorded for it. The historic
 | SEC-05 | T | Done | Manual: TC-11; Automated tests, topic: CSRF | None |
 | SEC-06 | T | Done | Automated tests, topic: sessions and cookies | Name the automated test that covers it |
 | SEC-07 | T | Done | Manual: TC-12; Automated tests, topic: login lockout | None |
-| SEC-08 | T | Partial | Manual: TC-10. Automated: the rental workflow checks that only the signed-in borrower can confirm a QR payment. | Verify remaining owner-only and borrower-only actions. |
-| SEC-09 | T | Partial | Automated: `test_browse_rejects_page_numbers_outside_sqlite_range` verifies a styled error for an oversized page number. Existing tests cover listing and rental validation. | Verify remaining forms and query parameters. |
+| SEC-08 | T | Partial | Automated: TC-10 passed. A non-owner cannot open, save, or delete a listing, and the owner can open the edit page. The rental workflow also checks QR payment permissions. | Verify remaining owner-only and borrower-only actions. |
+| SEC-09 | T | Partial | Automated: `test_browse_rejects_page_numbers_outside_sqlite_range` verifies a styled error for an oversized page number. Manual (2026-12-09): the listing form showed a clear error for reversed dates, accepted corrected dates, and saved a photo added through Edit Listing. | Create and Edit Listing also reject invalid sharing types. Verify remaining forms and query parameters. |
 | SEC-10 | I | Done | Section 5.2: Searched the code; none found | None |
 | SEC-11 | T | Done | Automated: `test_password_reset_link_can_only_be_used_once`, `test_forgot_password_handles_unknown_and_registered_emails` | None |
-| SEC-12 | I | Partial | Inspection: the development entry point in `app.py` binds to `127.0.0.1` with debug disabled. | Verify HTTPS on the deployed site. |
+| SEC-12 | I | Done | Inspection: the development entry point in `app.py` binds to `127.0.0.1` with debug disabled. Manual (2026-12-09): the public demo registration page opened over HTTPS through ngrok. | Recheck if the demo host changes. |
 | SEC-13 | T | Done | None recorded | Add a test case or record an inspection result |
 | SEC-14 | T | Done | Automated: test_exception_and_access_logs_do_not_expose_tokens and test_password_reset_email_failure_is_logged_without_account_disclosure | None |
 | SEC-15 | I | Done | Manual: TC-13; Section 5.2: No `safe` filter or `render_template_string` found | None |
@@ -908,7 +908,7 @@ The decisions below are settled by the implementation or by the team's review of
 | 10 | Resolved in the local implementation: borrower confirmation is required for payment and approval. The owner may also record an inspection confirmation. | FR-MTG-03 |
 | 11 | Are the proposed data retention periods in section 3.6 acceptable? | Fixes FR-DAT-01 and FR-DAT-02 |
 | 12 | Should CampusShare continue charging hourly rentals by rounding up to the next full hour, or should the team introduce per-minute pricing? | FR-REQ-05 and TC-20; the current system uses whole-hour billing. |
-| 13 | Which browsers must the demonstration support? | Fixes FR-EXT-01 and TC-30 |
+| 13 | Confirmed: the demonstration requires Chrome, Edge, Firefox, and desktop Safari. | FR-EXT-01 and TC-30 |
 | 14 | Is the performance target (2 seconds for 95% of requests, 1,000 listings, 50 users) the right target? | NFR-PERF-01 was marked *proposed* in v0.3 |
 
 Question 4 is not used (section 3.7). Questions 2 and 3 were settled and moved to section 6.1.

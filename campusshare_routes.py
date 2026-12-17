@@ -17,6 +17,7 @@ from flask import current_app, redirect, render_template, request, send_file, se
 from itsdangerous import BadSignature, SignatureExpired
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
+from werkzeug.exceptions import RequestEntityTooLarge
 
 import app as application
 from app import app, serializer
@@ -371,7 +372,13 @@ def render_listing_date_error(template_name, field_errors, form_values, item=Non
 def store_equipment_image(upload):
     if upload is None or not upload.filename:
         return None, None
+    max_size = 5 * 1024 * 1024
+    image_bytes = upload.stream.read(max_size + 1)
 
+    if len(image_bytes) > max_size:
+        raise RequestEntityTooLarge(description="Image must be 5 MB or smaller.")
+
+    upload.stream.seek(0)
     extension = os.path.splitext(secure_filename(upload.filename))[1].lower()
     if extension not in ALLOWED_IMAGE_EXTENSIONS:
         raise ValueError("Use a JPG, PNG, or WebP image.")
@@ -1189,7 +1196,7 @@ def list_item():
             return error_response(time_error)
 
         price, price_error = parse_amount(
-            request.form.get("price", ""), "Price"
+            "0" if sharing_type == "Free" else request.form.get("price", ""), "Price"
         )
         deposit, deposit_error = parse_amount(
             request.form.get("deposit", ""), "Deposit"
@@ -1638,8 +1645,8 @@ def request_equipment(equipment_id):
                 },
                 request.form,
             )
-            
-           
+
+
         if start_datetime < china_now():
             connection.close()
             return render_equipment_details(
@@ -1662,7 +1669,7 @@ def request_equipment(equipment_id):
             )
         billable_hours = None
 
-       
+
         # Dates must be inside equipment availability
         if start_date < item[9] or end_date > item[10]:
             connection.close()
@@ -1681,7 +1688,7 @@ def request_equipment(equipment_id):
                 request.form,
             )
 
-                
+
 
 
     connection.execute("BEGIN IMMEDIATE")
@@ -1720,7 +1727,7 @@ def request_equipment(equipment_id):
             status_code=409,
         )
 
-              
+
 
     if item[6] == "Paid" and price_unit == "hour":
         total_price = billable_hours * float(item[7])
@@ -2142,7 +2149,7 @@ def confirm_meetup(request_id):
 
         if (
             not rental[3]
-            
+
 or datetime.fromisoformat(rental[3]) <= china_now()
 
         ):
@@ -2693,7 +2700,7 @@ CASE
          AND borrowing_requests.awaiting_handover = 0
     THEN CAST(
         julianday(borrowing_requests.end_date)
-        
+
 - julianday(date('now', '+8 hours'))
 
         AS INTEGER
@@ -2944,7 +2951,7 @@ def edit_listing(equipment_id):
             return error_response(time_error)
 
         price, price_error = parse_amount(
-            request.form.get("price", ""), "Price"
+            "0" if sharing_type == "Free" else request.form.get("price", ""), "Price"
         )
         deposit, deposit_error = parse_amount(
             request.form.get("deposit", ""), "Deposit"
@@ -5834,8 +5841,8 @@ def reject_equipment_inspection(request_id):
               AND inspection_rejected_at IS NULL
             """,
         (
-               
-               
+
+
                 user_id,
                 reason,
                 datetime.now(timezone.utc).isoformat(timespec="seconds"),

@@ -1930,17 +1930,19 @@ class RentalWorkflowTests(unittest.TestCase):
 
     def test_listing_photo_upload_rejects_files_over_five_megabytes(self):
         self.sign_in_as(self.owner_id)
+
         response = self.client.post(
             "/list-item",
-            data={
-                "image": (
-                    io.BytesIO(b"\x89PNG\r\n\x1a\n" + b"x" * (5 * 1024 * 1024)),
+            data=self.listing_form_data(
+                image=(
+                    io.BytesIO(b"x" * (5 * 1024 * 1024 + 1)),
                     "large.png",
                 )
-            },
+            ),
             content_type="multipart/form-data",
             headers={"Referer": "https://example.invalid/"},
         )
+
         self.assertEqual(response.status_code, 413)
         self.assertIn(b"Request too large", response.data)
         self.assertIn(b"no larger than 5 MB", response.data)
@@ -2538,7 +2540,88 @@ class RentalWorkflowTests(unittest.TestCase):
             data={"action": "suspend"},
         )
         self.assertEqual(response.status_code, 403)
+    def test_rental_inspection_photo_formats_and_size_limit(self):
+        from PIL import Image
 
+        with self.database_connection() as connection:
+            request_id = connection.execute(
+                """
+                INSERT INTO borrowing_requests (
+                    equipment_id, borrower_id, start_date,
+                    end_date, status, meetup_status,
+                    meetup_at, payment_status, deposit_status
+                )
+                VALUES (?, ?, '2026-11-01', '2026-11-02',
+                        'Pending', 'Confirmed',
+                        '2026-11-01T10:00', 'Paid', 'Pending')
+                """,
+                (self.equipment_id, self.borrower_id),
+            ).lastrowid
+
+        self.sign_in_as(self.borrower_id)
+        url = f"/rentals/{request_id}/inspection-photo"
+
+        with patch.object(
+            campusshare.app, "instance_path", self.temp_dir.name
+        ):
+            for image_format, extension in [
+                ("JPEG", "jpg"),
+                ("PNG", "png"),
+                ("WEBP", "webp"),
+            ]:
+                with self.subTest(image_format=image_format):
+                    image = io.BytesIO()
+                    Image.new("RGB", (20, 20)).save(
+                        image, format=image_format
+                    )
+                    image.seek(0)
+
+                    response = self.client.post(
+                        url,
+                        data={
+                            "inspection_photo": (
+                                image, f"test.{extension}"
+                            )
+                        },
+                        content_type="multipart/form-data",
+                    )
+
+                    self.assertEqual(response.status_code, 302)
+
+            oversized = io.BytesIO(
+                b"x" * (5 * 1024 * 1024 + 1)
+            )
+
+            response = self.client.post(
+                url,
+                data={
+                    "inspection_photo": (
+                        oversized, "oversized.jpg"
+                    )
+                },
+                content_type="multipart/form-data",
+            )
+
+            self.assertIn(response.status_code, (400, 413))
+
+            if response.status_code == 400:
+                self.assertIn(
+                    b"Photo must be 5 MB or smaller",
+                    response.data,
+                )
+
+        with self.database_connection() as connection:
+            count = connection.execute(
+                """
+                SELECT COUNT(*)
+                FROM rental_condition_photos
+                WHERE borrowing_request_id = ?
+                  AND stage = 'pickup'
+                """,
+                (request_id,),
+            ).fetchone()[0]
+
+        self.assertEqual(count, 3)
     def test_only_owner_can_upload_private_return_photo_before_condition_report(self):
         from PIL import Image
 
@@ -3053,6 +3136,8 @@ class RentalWorkflowTests(unittest.TestCase):
             302,
         )
         borrower_response = self.client.get("/my-rentals")
+        self.assertIn(b"Your Dispute:", borrower_response.data)
+        self.assertIn(b"Dispute Resolution:", borrower_response.data)
 
         self.assertRegex(
             borrower_response.data,
@@ -4262,6 +4347,21 @@ class RentalWorkflowTests(unittest.TestCase):
         response = self.client.get("/my-rentals")
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"Return due tomorrow", response.data)
+
+    def test_listing_price_follows_sharing_type(self):
+        self.sign_in_as(self.owner_id)
+        for path in ("/list-item", f"/edit-listing/{self.equipment_id}"):
+            for sharing_type, expected in (("Free", 0), ("Paid", 20)):
+                with self.subTest(path=path, sharing_type=sharing_type):
+                    data = self.listing_form_data(sharing_type=sharing_type, price="20")
+                    response = self.client.post(path, data=data)
+                    self.assertEqual(response.status_code, 302)
+                    with self.database_connection() as connection:
+                        if path == "/list-item":
+                            row = connection.execute("SELECT price FROM equipment ORDER BY id DESC LIMIT 1").fetchone()
+                        else:
+                            row = connection.execute("SELECT price FROM equipment WHERE id = ?", (self.equipment_id,)).fetchone()
+                        self.assertEqual(row[0], expected)
 
     def test_listing_forms_reject_unknown_sharing_type(self):
         self.sign_in_as(self.owner_id)

@@ -22,7 +22,7 @@ DATABASE = os.path.join(BASE_DIR, "campusshare.db")
 
 app = Flask(__name__)
 
-app.config["MAX_CONTENT_LENGTH"] = 5 * 1024 * 1024
+app.config["MAX_CONTENT_LENGTH"] = 6 * 1024 * 1024
 def safe_log_exception(exc_info):
     exception_type = exc_info[0]
     error_name = (

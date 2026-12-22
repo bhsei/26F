@@ -289,7 +289,7 @@ CampusShare has one account type with a role field. Full detail is in `user-role
 | FR-PAY-05 | The system shall let the owner record the item's condition on return as Good Condition, or as Damaged with a description and a non-negative charge within the held deposit. | M | Done | T |
 | FR-PAY-06 | The system shall let the owner record the refund of the full deposit only when the rental is Completed, the deposit is Held, and the condition is Good Condition. The refund is a two-step record: the owner declares the refund (**Refund Declared**) and the borrower confirms receipt (**Refunded**). | M | Done | T |
 | FR-PAY-07 | The system shall apply a damage charge against the held deposit only after the 48-hour review period from the damage report has ended. A resolved dispute does not shorten the 48-hour period. | S | **Done** | T |
-| FR-PAY-08 | The system shall let the borrower view a damage report and dispute it within 48 hours of the report being recorded. If the borrower disputes it, the owner shall review the dispute and may **revise** the charge downward or **cancel** it; the owner shall **not** uphold the charge. A dispute the owner has not settled is resolved by an administrator (FR-ADM-03). The outcome shall be recorded. | S | Partial | T |
+| FR-PAY-08 | The system shall let the borrower view a damage report and submit a dispute within 48 hours of the report. Only an independent administrator may uphold, revise, or cancel a submitted dispute. Neither the owner nor borrower may resolve it. The outcome shall be recorded. | S | Done | T |
 | FR-PAY-11 | The system shall let the borrower pay a late fee after the rental is completed. | S | To verify | T |
 | FR-PAY-12 | The system shall not let a rental with a price above zero be marked returned until its payment is recorded as Paid. | M | Done | T |
 | FR-PAY-13 | The system shall show the rental fee and the security deposit as separate amounts, state that the deposit is not part of the rental fee, and let the borrower pay in this order: the rental fee after confirming to proceed (FR-MTG-03), then condition photos (FR-MTG-05), then the deposit. | M | Done | T |
@@ -306,7 +306,7 @@ CampusShare has one account type with a role field. Full detail is in `user-role
 
 *FR-PAY-07 note (v0.5.0, resolves SRS-06):* the implementation waits the full 48 hours from the damage report even after a dispute is resolved (TC-25 observed the refusal after a revision). The v0.4.1 wording "or after a dispute has been resolved" was inaccurate and has been replaced. Status promoted to Done on the strength of TC-25 evidence.
 
-*FR-PAY-08 note (v0.5.0, resolves SRS-05):* code inspection and TC-26/AT-05 show the owner can only revise or cancel a disputed charge; upholding requires an administrator (FR-ADM-03). Question 9 in section 6.2 is therefore settled and moved to section 6.1.
+*FR-PAY-08 implementation update (2026-12-23):* The earlier owner-resolution policy is superseded. The tests `test_owner_cannot_resolve_damage_disputes` and `test_administrator_can_resolve_open_damage_dispute` verify administrator-only resolution.
 
 *FR-PAY-09 and FR-PAY-10:* FR-PAY-09 was merged into FR-REQ-12 and FR-PAY-10 was withdrawn because real online payment is out of scope (section 3.7).
 
@@ -360,10 +360,10 @@ CampusShare has one account type with a role field. Full detail is in `user-role
 |---|---|---|---|---|
 | FR-ADM-01 | The system shall provide an Administrator role, assigned only from a configured allowlist and never selectable at registration. | S | Done | T |
 | FR-ADM-02 | The system shall let an administrator remove listings from view and suspend or restore non-administrator accounts, without deleting rental history. | S | Done | T |
-| FR-ADM-03 | The system shall let an administrator review and resolve damage-charge disputes that the owner and borrower have not settled, including upholding a charge the owner may not uphold under FR-PAY-08. | C | To verify | T |
+| FR-ADM-03 | The system shall allow an independent administrator to open and review overdue rental cases and damage disputes, examine evidence, and record decisions. Damage decisions include Upheld, Revised, and Cancelled. After a seven-day unreturned-item review and 48-hour evidence window, overdue decisions include Extended, Lost, or Returned when physical return has been recorded. A loss charge shall not exceed the held deposit. Administrator decisions shall be recorded in the activity history. | C | Done | T |
 | FR-ADM-04 | The system shall refuse login to suspended accounts and end their existing sessions on their next request. | S | Done | T |
 
-*Documentation note:* the README lists administration both as completed and as "still to do". The code and tests show it is implemented, so v0.4 sets FR-ADM-01, FR-ADM-02, and FR-ADM-04 to Done and states that administrator moderation is part of the current release. FR-ADM-03 stays To verify: the code path exists (`resolve_damage_dispute` permits uphold, revise, or cancel; `admin_dashboard.html` lists open disputes with photos and a resolution form) and `test_administrator_can_resolve_open_damage_dispute` exists, but no direct screenshot evidence of an administrator resolving a dispute was received (AT-03). The README should be corrected to say the same.
+*Administrator implementation update (2026-12-23):* Account suspension, restoration, listing moderation, system statistics, clickable overdue and damage case pages, independent decision controls and recent administrator activities are implemented. The local browser demonstration confirmed an Extended overdue decision and an Upheld damage dispute. Both appeared in the activity history and disappeared from the open review queues. In-app notifications to both parties are implemented; their delivery was not separately demonstrated. The repository test run reported 111 passed and 55 subtests passed.
 
 #### 3.2.10 Meetup, inspection, and handover
 
@@ -475,7 +475,7 @@ Allowed values (updated in v0.5.0 to match the implementation; resolves SRS-04, 
 | Dispute resolution | **Revised** (with the new amount), **Cancelled**, **Upheld** (by an administrator only, FR-ADM-03) |
 | Late-fee status | Unpaid, **Declared**, Paid |
 
-*State-transition notes (v0.5.0):* `qr_payment_confirm` sets Payment **Declared** for the borrower only; `confirm_rental_payment_receipt` sets **Paid** for the owner only. `report-deposit` requires Payment Paid and deposit Pending and sets deposit **Declared**; `confirm-deposit` sets deposit **Held** only from Declared while the request is Pending. `refund-deposit` sets deposit **Refund Declared**; the borrower's confirmation sets **Refunded**. An owner resolving a dispute may set **Revised** or **Cancelled** only; an administrator may set **Upheld**, **Revised**, or **Cancelled** (FR-ADM-03).
+*State-transition notes (v0.5.0):* `qr_payment_confirm` sets Payment **Declared** for the borrower only; `confirm_rental_payment_receipt` sets **Paid** for the owner only. `report-deposit` requires Payment Paid and deposit Pending and sets deposit **Declared**; `confirm-deposit` sets deposit **Held** only from Declared while the request is Pending. `refund-deposit` sets deposit **Refund Declared**; the borrower's confirmation sets **Refunded**. Only an independent administrator may set **Upheld**, **Revised**, or **Cancelled** for a submitted dispute (FR-ADM-03).
 
 ### 3.6 Data retention and deletion
 
@@ -671,7 +671,9 @@ sequenceDiagram
                 else Item not returned by the end date
                     S->>S: Approved to Overdue (automatic) [FR-REQ-12]
                     S-->>B: Notify borrower that the rental is overdue [FR-NTF-04]
-                    B->>O: Return item late
+                    Note over O,S: Separate unreturned review opens after seven calendar days; evidence window is 48 hours [FR-ADM-03]
+                    Note over O,S: Administrator may extend, mark lost, or close a recorded return
+                    B->>O: Return item late (if returned)
                     S->>S: Calculate late fee [FR-PAY-04]
                 end
 
@@ -687,11 +689,10 @@ sequenceDiagram
                     S-->>B: Notify borrower and allow 48 hours to review [FR-PAY-08]
                     opt Borrower disputes damage report
                         B->>S: Submit dispute [FR-PAY-08]
-                        alt Owner resolves the dispute
-                            O->>S: Revise charge downward or cancel (owner cannot uphold) [FR-PAY-08]
-                        else Owner does not settle the dispute
-                            Note over O,S: Administrator resolves the dispute [FR-ADM-03]
-                        end
+                        Note over O,S: Independent administrator reviews evidence [FR-ADM-03]
+                        S->>S: Record administrator decision (Upheld, Revised or Cancelled)
+                        S-->>B: Notify borrower of decision
+                        S-->>O: Notify owner of decision
                     end
                     S->>S: After the 48-hour period from the report, deduct the settled charge from the deposit [FR-PAY-07]
                     S-->>B: Refund remaining deposit [FR-PAY-15]
@@ -711,7 +712,7 @@ sequenceDiagram
     end
 ```
 
-*v0.5.0 changes to the flow:* the borrower's payment **declaration** and the owner's **confirmation** are shown as separate steps (FR-PAY-01, resolves SRS-01 to SRS-03); the deposit passes through **Declared** before **Held** (FR-PAY-02, SRS-04); the owner's dispute resolution is limited to revise or cancel, with an administrator resolving unsettled disputes (FR-PAY-08, FR-ADM-03, SRS-05); settlement waits the full 48 hours from the damage report (FR-PAY-07, SRS-06); the deposit refund is a two-step record (Refund Declared → Refunded, FR-PAY-06).
+*v0.5.0 changes to the flow:* the borrower's payment **declaration** and the owner's **confirmation** are shown as separate steps (FR-PAY-01, resolves SRS-01 to SRS-03); the deposit passes through **Declared** before **Held** (FR-PAY-02, SRS-04); submitted disputes are resolved exclusively by an independent administrator (FR-PAY-08, FR-ADM-03, SRS-05); settlement waits the full 48 hours from the damage report (FR-PAY-07, SRS-06); the deposit refund is a two-step record (Refund Declared → Refunded, FR-PAY-06).
 
 ### 4.3 Account flow
 
@@ -816,7 +817,7 @@ The automated suite covers registration and email verification, login lockout, s
 | TC-23 Owner rejects after the borrower has paid | FR-PAY-14 | Request Rejected; rental fee refunded and deposit released |
 | TC-24 Submit two overlapping requests at the same moment | FR-REQ-11, FR-REQ-04 | Only one request is saved |
 | TC-25 Record damage, then check the deposit before 48 hours have passed | FR-PAY-07, FR-PAY-08 | Charge not applied until the 48-hour review period ends (a resolved dispute does not shorten it) |
-| TC-26 Dispute a damage report | FR-PAY-08 | Dispute recorded; owner may revise or cancel (owner cannot uphold); outcome recorded |
+| TC-26 Dispute a damage report | FR-PAY-08 | Dispute recorded; only an independent administrator may resolve it; outcome recorded |
 | TC-27 Open a verification link after 24 hours | SEC-01 | Link refused; a new email can be requested |
 | TC-28 Try Mark as Returned before handover is confirmed | FR-MTG-07, FR-PAY-03 | Option not offered; action refused |
 | TC-29 Owner edits a listing that has a Pending request | FR-LST-09 | Edit refused |
@@ -836,7 +837,7 @@ These cases are **additional tests**, not part of SRS section 5.3 in v0.4.1. Eac
 | AT-02 Deposit transfer report and Held status | FR-PAY-02, FR-PAY-13 | Deposit **Declared** after the borrower's report, then **Held** after the owner's confirmation |
 | AT-03 Administrator resolves an unresolved damage dispute | FR-ADM-03 | Dispute shown to the administrator with evidence; chosen resolution recorded; both parties notified |
 | AT-04 Damage charge above the held deposit is refused | FR-PAY-05, SEC-09 | Refused with a message; no charge recorded |
-| AT-05 Owner revises a disputed damage charge | FR-PAY-08 | Revision recorded as **Revised**; owner cannot uphold |
+| AT-05 Owner attempts to resolve a disputed damage charge | FR-PAY-08 | Owner is forbidden from upholding, revising or cancelling the submitted dispute |
 | AT-06 Live cost estimate for an hourly request | FR-REQ-06, FR-REQ-05, FR-LST-08 | Estimate shown, partial hours rounded up, deposit excluded |
 | AT-07 Rental countdown after handover | FR-REQ-10 | Remaining time shown |
 | AT-08 Keyword search with and without matches | FR-BRW-02 | Matching listings returned; a clear message when nothing matches |
@@ -844,9 +845,9 @@ These cases are **additional tests**, not part of SRS section 5.3 in v0.4.1. Eac
 | AT-10 Unpaid request expires when the rental window begins | FR-REQ-08, FR-NTF-01 | Status Cancelled; notification shown |
 | AT-11 Administrator review opens for a rental seven or more days overdue (notification) | FR-REQ-08, FR-NTF-01 | A notification states that an administrator review has opened and that both students have 48 hours to respond |
 
-*AT-11 scope limit:* AT-11 shows the **review being opened and the notification**. It does **not** show an administrator completing or resolving anything, and it is **not** evidence for the damage-dispute case AT-03. The administrator's decision (extend or Lost) and its outcome are a separate unexecuted case.
+*AT-11 evidence update:* The original AT-11 evidence covers opening the review and notification only. The separate demonstration on 2026-12-23 confirmed an administrator extending an overdue rental and recording the decision in the activity history. Lost and recorded-return decisions are covered by automated tests.
 
-*AT-03 evidence status:* the team reports PASS but no direct screenshot of an administrator resolving a dispute was received. The AT-03 result is therefore team-reported only; see `TEST_EXECUTION_REPORT.md` and the traceability matrix.
+*AT-03 evidence update:* The separate browser demonstration on 2026-12-23 confirmed that an independent administrator opened the damage dispute, upheld the charge and recorded the decision. Both-party notification delivery was not separately demonstrated. The older testing-package evidence remains historical.
 
 ### 5.4 Requirement-to-test table
 
@@ -900,7 +901,7 @@ This table links every requirement to the evidence recorded for it. The historic
 | FR-PAY-05 | T | Done | TC-09, AT-04; `test_owner_can_record_zero_damage_charge`, `test_owner_cannot_record_negative_damage_charge`, `test_owner_can_record_good_condition_on_return` |
 | FR-PAY-06 | T | Done | TC-18; `test_deposit_refund_requires_completed_held_good_condition` |
 | FR-PAY-07 | T | **Done** | TC-25; `test_damage_charge_cannot_be_settled_before_48_hour_review_window` |
-| FR-PAY-08 | T | Partial | TC-26, AT-05; `test_owner_cannot_uphold_but_can_cancel_a_disputed_damage_charge`, `test_borrower_cannot_dispute_after_review_window_or_dispute_another_rental`, `test_expired_dispute_cancels_charge_and_allows_deposit_refund`, `test_cancelled_damage_dispute_allows_refund_not_settlement` |
+| FR-PAY-08 | T | Done | TC-26, updated AT-05; `test_owner_cannot_resolve_damage_disputes`, `test_borrower_cannot_dispute_after_review_window_or_dispute_another_rental`, `test_expired_dispute_cancels_charge_and_allows_deposit_refund`, `test_cancelled_damage_dispute_allows_refund_not_settlement` |
 | FR-PAY-11 | T | To verify | `test_only_borrower_can_pay_completed_late_fee` |
 | FR-PAY-12 | T | Done | `test_paid_rental_cannot_be_completed_before_payment` |
 | FR-PAY-13 | T | Done | AT-01, AT-02; `test_borrower_request_approval_and_demo_payment`; QR page and deposit evidence; DEF-01 open |
@@ -925,7 +926,7 @@ This table links every requirement to the evidence recorded for it. The historic
 | FR-NTF-07 | T | Done | Notifications badge evidence (count accuracy not checked) |
 | FR-ADM-01 | T | Done | `test_configured_admin_email_promotes_existing_account`, `test_allowlisted_registration_receives_admin_role`, `test_removing_allowlist_entry_does_not_revoke_stored_admin_role` |
 | FR-ADM-02 | T | Done | `test_admin_can_remove_listing_without_deleting_rental_history`, `test_administrator_cannot_suspend_another_admin_or_themselves` |
-| FR-ADM-03 | T | To verify | AT-03 (team-reported, evidence missing); `test_administrator_can_resolve_open_damage_dispute` |
+| FR-ADM-03 | T | Done | AT-03 and separate overdue-decision browser demonstration; `test_clickable_administrator_case_review_pages`, `test_administrator_can_resolve_open_damage_dispute`, `test_unreturned_review_evidence_and_loss_refund`, `test_unreturned_review_can_extend_or_close_a_recorded_return` |
 | FR-ADM-04 | T | Done | `test_admin_suspension_ends_existing_sessions_and_blocks_login` |
 | FR-MTG-01 | T | Done | `test_borrower_request_approval_and_demo_payment`, `test_owner_can_reject_pending_request`; schedule-meetup evidence |
 | FR-MTG-02 | T | Done | Meetup Status: Confirmed evidence; `test_borrower_request_approval_and_demo_payment` |
@@ -990,6 +991,9 @@ A testing package dated 2026-12-15 verifies this SRS against the application. Fu
 
 **Automated suite** (commit `18df083`, not re-run for this package): 118 test methods in 5 files. Historical pass results: 76 (Oct 2026), 95, 96 (Nov 2026). The review environment could not install dependencies, so only 6 tests ran (all passed) and 112 could not run. Full re-run required on the demonstrated build.
 
+
+**Current administrator verification update (2026-12-23):** `python -m pytest tests/test_app.py -q --tb=short` returned **111 passed, 55 subtests passed** in the team integration branch. This result covers test_app.py, not the entire multi-file suite. The verification counts above describe the historical 2026-12-15 package and have not been recalculated.
+
 #### 5.5.3 Requirement coverage (107 active IDs)
 
 | Verification status | Count |
@@ -1043,7 +1047,7 @@ The demonstrated build contains user-interface code not present in any commit of
 
 1. Push the demonstrated code and record its commit (closes OBS-01).
 2. Re-run the automated suite on that commit and store the output in `evidence/`.
-3. Capture an administrator screenshot resolving a damage dispute (AT-03), a suspended-user login refusal, the borrower's payment declaration, and the owner marking the deposit Held.
+3. Administrator decision screenshots have been captured in the local demonstration; archive them with the testing evidence. Remaining screenshots include suspended-user login refusal, borrower payment declaration, and owner deposit confirmation.
 4. Capture evidence for the team-reported Must cases.
 5. Add and run cases for the 8 uncovered requirements.
 6. Fix DEF-01, retest AT-01, then run a regression pass.
@@ -1069,7 +1073,7 @@ The decisions below are settled by the implementation, by the team's review of v
 | Uploaded photos are not part of the database backup in the current release; the evidence backup includes condition photos | NFR-REL-02, G-26 |
 | **Payment is a two-step record: borrower declares (Declared), owner confirms (Paid)** | FR-PAY-01, FR-EXT-07, §4.1, §4.2 (v0.5.0, SRS-01 to SRS-03) |
 | **Deposit passes through Declared before Held; refund passes through Refund Declared before Refunded** | FR-PAY-02, FR-PAY-06, §3.5, §4.1 (v0.5.0, SRS-04) |
-| **Only an administrator may uphold a disputed damage charge; the owner may revise or cancel** | FR-PAY-08, FR-ADM-03, §4.2 (v0.5.0, SRS-05; settles question 9) |
+| **Only an independent administrator may uphold, revise or cancel a submitted damage dispute** | FR-PAY-08, FR-ADM-03, section 4.2; updated 2026-12-23 |
 | **Settlement waits the full 48 hours from the damage report even after a dispute is resolved** | FR-PAY-07, §4.1 (v0.5.0, SRS-06) |
 | **A listing whose availability end date has passed shows status Expired** | FR-LST-06, §3.5 (v0.5.0, SRS-08) |
 | **The login lockout is a rolling 15-minute window from the first counted failure; a refused attempt is not counted** | SEC-07, §4.3 (v0.5.0, SRS-14) |
@@ -1085,7 +1089,7 @@ The decisions below are settled by the implementation, by the team's review of v
 | 6 | Who sets up HTTPS, SMTP, and the schedulers for the demonstration? | SEC-12, FR-EXT-03, FR-NTF-04, and NFR-REL-02 depend on it |
 | 7 | Resolved: a successful password reset invalidates the link. | SEC-11 |
 | 8 | Which `Partial` and `To verify` items will be finished before Week 16? | Fixes the scope for the demonstration |
-| 9 | **Resolved in v0.5.0**: the owner may revise or cancel a disputed charge; an administrator resolves unsettled disputes and may uphold. | FR-PAY-08, FR-ADM-03, SRS-05 — moved to section 6.1 |
+| 9 | **Resolved; updated 2026-12-23:** submitted damage disputes are resolved exclusively by an independent administrator. The earlier owner revise/cancel policy is superseded. | FR-PAY-08, FR-ADM-03 |
 | 10 | Resolved in the local implementation: borrower confirmation is required for payment and approval. The owner may also record an inspection confirmation. | FR-MTG-03 |
 | 11 | Are the proposed data retention periods in section 3.6 acceptable? | Fixes FR-DAT-01 and FR-DAT-02 |
 | 12 | Should CampusShare continue charging hourly rentals by rounding up to the next full hour, or should the team introduce per-minute pricing? | FR-REQ-05 and TC-20; the current system uses whole-hour billing |

@@ -20,7 +20,31 @@
 
     <main class="browse-container">
         <h1>Administrator tools</h1>
+<section class="admin-statistics">
+    <h2>System Overview</h2>
 
+    <div class="equipment-grid">
+        <article class="equipment-card">
+            <h3>Total Users</h3>
+            <p>{{ admin_stats.total_users }}</p>
+        </article>
+
+        <article class="equipment-card">
+            <h3>Active Equipment</h3>
+            <p>{{ admin_stats.active_listings }}</p>
+        </article>
+
+        <article class="equipment-card">
+            <h3>Total Rentals</h3>
+            <p>{{ admin_stats.total_rentals }}</p>
+        </article>
+
+        <article class="equipment-card">
+            <h3>Open Damage Disputes</h3>
+            <p>{{ admin_stats.open_disputes }}</p>
+        </article>
+    </div>
+</section>
         <section>
             <h2>Accounts</h2>
             {% for user in users %}
@@ -47,11 +71,27 @@
             {% for listing in listings %}
             <article class="equipment-card">
                 <h3>{{ listing[1] }}</h3>
-                <p>Owner: {{ listing[2] }} ({{ listing[3] }})</p>
+                <p>Owner: {{ listing[2] }}</p>
+
                 <form method="POST" action="{{ url_for('admin_remove_listing', equipment_id=listing[0]) }}">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <button class="secondary-button" type="submit">Remove listing</button>
+
+                    <div>
+                        <label for="removal-reason-{{ listing[0] }}">Reason for removal</label>
+                    </div>
+
+                    <div>
+                        <textarea id="removal-reason-{{ listing[0] }}"
+                                  name="removal_reason"
+                                  placeholder="Explain why this listing should be removed"
+                                  required></textarea>
+                    </div>
+
+                    <button class="secondary-button" type="submit">
+                        Remove listing
+                    </button>
                 </form>
+
             </article>
             {% else %}
             <p>No active listings.</p>
@@ -61,6 +101,13 @@
         <section>
             <h2>Stalled rentals for review</h2>
             {% for rental_id, item, borrower, owner, end_date, review_deadline, reason in stalled_rentals %}
+                <p>
+                    <a class="secondary-button"
+                       href="{{ url_for('admin_dashboard', case_type='overdue', case_id=rental_id) }}">
+                        Review overdue case #{{ rental_id }}
+                    </a>
+                </p>
+
                 <p><strong>#{{ rental_id }} {{ item }}</strong> · {{ reason }} · ends {{ end_date }} · borrower {{ borrower }} · owner {{ owner }}{% if review_deadline %} · response deadline {{ review_deadline }} UTC{% endif %}</p>
                 {% set review = open_reviews.get(rental_id) %}
                 {% if review %}
@@ -98,6 +145,13 @@
         <section>
             <h2>Open damage disputes</h2>
             {% for dispute in disputes %}
+                <p>
+                    <a class="secondary-button"
+                       href="{{ url_for('admin_dashboard', case_type='damage', case_id=dispute[0]) }}">
+                        Review damage dispute #{{ dispute[0] }}
+                    </a>
+                </p>
+
             <article class="equipment-card">
                 <h3>{{ dispute[1] }} — dispute #{{ dispute[0] }}</h3>
                 <p>Borrower: {{ dispute[2] }}; Owner: {{ dispute[3] }}</p>
@@ -135,6 +189,36 @@
             <p>No open damage disputes.</p>
             {% endfor %}
         </section>
-    </main>
+  <section>
+    <h2>Recent Administrator Activities</h2>
+
+    {% if admin_activities %}
+    <table>
+        <thead>
+            <tr>
+                <th>Administrator</th>
+                <th>Action</th>
+                <th>Target</th>
+                <th>Details</th>
+                <th>Date and Time</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for activity in admin_activities %}
+            <tr>
+                <td>{{ activity[0] }}</td>
+                <td>{{ activity[1] }}</td>
+                <td>{{ activity[2] }} #{{ activity[3] }}</td>
+                <td>{{ activity[4] }}</td>
+                <td>{{ activity[5] }} UTC</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p>No administrator activities recorded yet.</p>
+    {% endif %}
+</section>
+ </main>
 </body>
 </html>

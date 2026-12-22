@@ -376,7 +376,7 @@ def store_equipment_image(upload):
     image_bytes = upload.stream.read(max_size + 1)
 
     if len(image_bytes) > max_size:
-        raise RequestEntityTooLarge(description="Image must be 5 MB or smaller.")
+        raise ValueError("Image must be 5 MB or smaller.")
 
     upload.stream.seek(0)
     extension = os.path.splitext(secure_filename(upload.filename))[1].lower()
@@ -780,12 +780,34 @@ def logout():
 
 
 @app.route("/admin")
-def admin_dashboard():
+@app.route("/admin/cases/<case_type>/<int:case_id>")
+def admin_dashboard(case_type=None, case_id=None):
     access_error = require_admin()
     if access_error is not None:
         return access_error
 
     connection = connect_database(application.DATABASE)
+    admin_stats = {
+        "total_users": connection.execute(
+            "SELECT COUNT(*) FROM users"
+        ).fetchone()[0],
+
+        "active_listings": connection.execute(
+            "SELECT COUNT(*) FROM equipment WHERE is_removed = 0"
+        ).fetchone()[0],
+
+        "total_rentals": connection.execute(
+            "SELECT COUNT(*) FROM borrowing_requests"
+        ).fetchone()[0],
+
+        "open_disputes": connection.execute(
+            """
+            SELECT COUNT(*)
+            FROM borrowing_requests
+            WHERE damage_dispute_status = 'Pending'
+            """
+        ).fetchone()[0],
+    }
     users = connection.execute(
         """
         SELECT id, name, role, suspended
@@ -869,8 +891,49 @@ def admin_dashboard():
         ORDER BY photo.id
         """
     ):
-        dispute_photos.setdefault(rental_id, []).append((photo_id, stage))
+                dispute_photos.setdefault(rental_id, []).append((photo_id, stage))
+
+    admin_activities = connection.execute(
+
+        """
+        SELECT
+            users.name,
+            admin_activity_logs.action,
+            admin_activity_logs.target_type,
+            admin_activity_logs.target_id,
+            admin_activity_logs.details,
+            admin_activity_logs.created_at
+        FROM admin_activity_logs
+        JOIN users ON users.id = admin_activity_logs.admin_id
+        ORDER BY admin_activity_logs.created_at DESC,
+                 admin_activity_logs.id DESC
+        LIMIT 20
+        """
+    ).fetchall()
+
     connection.close()
+
+    if case_type is not None:
+        if case_type == "overdue":
+            cases = stalled_rentals
+        elif case_type == "damage":
+            cases = disputes
+        else:
+            return error_response("Invalid case type.", 404)
+
+        case = next((row for row in cases if row[0] == case_id), None)
+
+        if case is None:
+            return error_response("This case is no longer available.", 404)
+
+        return render_template(
+            "admin_case_review.html",
+            case_type=case_type,
+            case=case,
+            review=open_reviews.get(case_id),
+            photos=dispute_photos.get(case_id, []),
+            administrator_id=session["user_id"],
+        )
 
     return render_template(
         "admin_dashboard.html",
@@ -880,7 +943,10 @@ def admin_dashboard():
         dispute_photos=dispute_photos,
         stalled_rentals=stalled_rentals,
         open_reviews=open_reviews,
+        admin_activities=admin_activities,
+        admin_stats=admin_stats,
         administrator_id=session["user_id"],
+
     )
 
 
@@ -1004,6 +1070,21 @@ def decide_unreturned_rental(request_id):
             (status, end_date, deposit_status, decision, reason, session["user_id"],
              charge, refund, request_id),
         )
+        connection.execute(
+            """
+            INSERT INTO admin_activity_logs
+                (admin_id, action, target_type, target_id, details)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                session["user_id"],
+                "overdue_rental_decision",
+                "rental",
+                request_id,
+                f"{decision}: {reason}",
+            ),
+        )
+
         message = f"The administrator closed the unreturned-item review. Decision: {decision}."
         add_notification(connection, borrower_id, message, url_for("my_rentals"))
         add_notification(connection, owner_id, message, url_for("owner_requests"))
@@ -1044,19 +1125,54 @@ def admin_remove_listing(equipment_id):
     if access_error is not None:
         return access_error
 
+    removal_reason = request.form.get("removal_reason", "").strip()
+
+    if not removal_reason:
+        return error_response("Please provide a reason for removing this listing.", 400)
+
+    if len(removal_reason) > 500:
+        return error_response("Removal reason must not exceed 500 characters.", 400)
+
     connection = connect_database(application.DATABASE)
-    cursor = connection.execute(
-        """
-        UPDATE equipment
-        SET is_removed = 1
-        WHERE id = ? AND is_removed = 0
-        """,
-        (equipment_id,),
-    )
-    connection.commit()
-    connection.close()
-    if cursor.rowcount != 1:
-        return error_response("Listing not found or already removed.", 404)
+
+    try:
+        cursor = connection.execute(
+            """
+            UPDATE equipment
+            SET is_removed = 1
+            WHERE id = ? AND is_removed = 0
+            """,
+            (equipment_id,),
+        )
+
+        if cursor.rowcount != 1:
+            connection.rollback()
+            return error_response("Listing not found or already removed.", 404)
+
+        connection.execute(
+            """
+            INSERT INTO admin_activity_logs
+                (admin_id, action, target_type, target_id, details)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                session["user_id"],
+                "remove_listing",
+                "equipment",
+                equipment_id,
+                removal_reason,
+            ),
+        )
+
+        connection.commit()
+
+    except Exception:
+        connection.rollback()
+        raise
+
+    finally:
+        connection.close()
+
     return redirect(url_for("admin_dashboard"))
 
 
@@ -1084,14 +1200,41 @@ def admin_update_suspension(user_id):
             "Administrators cannot suspend or restore administrator accounts.",
             403,
         )
-
     suspended = 1 if action == "suspend" else 0
-    connection.execute(
-        "UPDATE users SET suspended = ? WHERE id = ?",
+
+    cursor = connection.execute(
+        """
+        UPDATE users
+        SET suspended = ?
+        WHERE id = ? AND role != 'admin'
+        """,
         (suspended, user_id),
     )
+
+    if cursor.rowcount != 1:
+        connection.rollback()
+        connection.close()
+        return error_response("Student account could not be updated.", 409)
+
+    # Record administrator action
+    connection.execute(
+        """
+        INSERT INTO admin_activity_logs
+            (admin_id, action, target_type, target_id, details)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        (
+            session["user_id"],
+            action,
+            "user",
+            user_id,
+            f"Administrator {'suspended' if action == 'suspend' else 'restored'} student account {user_id}",
+        ),
+    )
+
     connection.commit()
     connection.close()
+
     return redirect(url_for("admin_dashboard"))
 
 
@@ -5313,19 +5456,11 @@ def resolve_damage_dispute(request_id):
         and session["user_id"] not in (rental[0], rental[6])
     )
 
-    if (
-        rental[0] != session["user_id"]
-        and not is_administrator
-    ):
+    if not is_administrator:
         connection.close()
         return error_response(
-            "You cannot resolve this damage dispute.", 403
-        )
-
-    if resolution == "uphold" and not is_administrator:
-        connection.close()
-        return error_response(
-            "An independent administrator must uphold a disputed charge.", 403
+            "Only an independent administrator can resolve damage disputes.",
+            403
         )
 
     if (
@@ -5458,6 +5593,28 @@ def resolve_damage_dispute(request_id):
         f"{resolution_status.lower()} the damage dispute for "
         f"{rental[7]}. Check My Rentals for the updated charge.",
         url_for("my_rentals")
+    )
+
+    add_notification(
+        connection,
+        rental[0],
+        f"The administrator {resolution_status.lower()} the damage dispute for {rental[7]}.",
+        url_for("owner_requests")
+    )
+
+    connection.execute(
+        """
+        INSERT INTO admin_activity_logs
+            (admin_id, action, target_type, target_id, details)
+        VALUES (?, ?, ?, ?, ?)
+        """,
+        (
+            session["user_id"],
+            "damage_dispute_resolved",
+            "rental",
+            request_id,
+            f"Damage dispute decision: {resolution_status}",
+        ),
     )
 
     connection.commit()

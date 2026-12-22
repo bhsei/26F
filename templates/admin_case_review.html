@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Case Review - CampusShare</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="dashboard-body">
+    <header class="dashboard-navbar">
+        <div class="logo">CampusShare Administration</div>
+        <nav>
+            <a href="{{ url_for('admin_dashboard') }}">Back to Administration</a>
+        </nav>
+    </header>
+
+    <main class="browse-container">
+        <h1>{{ "Overdue Rental Review" if case_type == "overdue" else "Damage Dispute Review" }}</h1>
+
+        <article class="equipment-card">
+            <h2>{{ case[1] }} - Case #{{ case[0] }}</h2>
+            <p>Borrower: {{ case[2] }}</p>
+            <p>Owner: {{ case[3] }}</p>
+
+            {% if case_type == "overdue" %}
+                <p>Return date: {{ case[4] }}</p>
+                <p>Status: {{ case[6] }}</p>
+
+                {% if review %}
+                    <p>Owner evidence: {{ review[1] or "None submitted" }}</p>
+                    <p>Borrower evidence: {{ review[2] or "None submitted" }}</p>
+
+                    {% if review[3] %}
+                    <form method="POST" action="{{ url_for('decide_unreturned_rental', request_id=case[0]) }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+                        <label>Administrator decision</label>
+                        <select name="decision" required>
+                            {% if review[0] == "Completed" %}
+                            <option value="Returned">Close as returned</option>
+                            {% else %}
+                            <option value="Extended">Extend return date</option>
+                            <option value="Lost">Mark as lost</option>
+                            {% endif %}
+                        </select>
+
+                        {% if review[0] != "Completed" %}
+                        <label>New return date (extension only)</label>
+                        <input type="date" name="end_date">
+
+                        <label>Loss charge (lost only)</label>
+                        <input type="number" name="loss_charge" min="0" step="0.01" value="0">
+                        {% endif %}
+
+                        <label>Reason for decision</label>
+                        <textarea name="reason" maxlength="1000" required></textarea>
+                        <button class="dashboard-main-button" type="submit">Record decision</button>
+                    </form>
+                    {% else %}
+                    <p>Waiting for the evidence submission deadline: {{ case[5] }} UTC.</p>
+                    {% endif %}
+                {% else %}
+                    <p>A decision is not currently available. The review must be open and handled by an independent administrator.</p>
+                {% endif %}
+
+            {% else %}
+                <p>Damage report: {{ case[4] }}</p>
+                <p>Borrower's explanation: {{ case[5] }}</p>
+                <p>Damage charge: CNY {{ case[6] }}</p>
+                <p>Security deposit: CNY {{ case[7] }}</p>
+
+                {% if administrator_id in (case[8], case[9]) %}
+                    <p>Another administrator must resolve this dispute.</p>
+                {% else %}
+                    {% for photo_id, stage in photos %}
+                    <p><a href="{{ url_for('view_inspection_photo', photo_id=photo_id) }}">{{ stage|capitalize }} inspection photo</a></p>
+                    {% endfor %}
+
+                    <form method="POST" action="{{ url_for('resolve_damage_dispute', request_id=case[0]) }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+                        <label>Administrator decision</label>
+                        <select name="resolution" required>
+                            <option value="uphold">Approve damage charge</option>
+                            <option value="revise">Revise damage charge</option>
+                            <option value="cancel">Cancel damage charge</option>
+                        </select>
+
+                        <label>Revised charge (if applicable)</label>
+                        <input type="number" name="damage_charge" min="0" max="{{ case[7] }}" step="0.01">
+
+                        <button class="dashboard-main-button" type="submit">Resolve dispute</button>
+                    </form>
+                {% endif %}
+            {% endif %}
+        </article>
+    </main>
+</body>
+</html>

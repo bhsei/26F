@@ -744,6 +744,29 @@ def init_db():
             )
         """)
 
+        # =============================================
+        # ADMINISTRATOR ACTIVITY HISTORY
+        # =============================================
+
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS admin_activity_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                admin_id INTEGER NOT NULL,
+                action TEXT NOT NULL,
+                target_type TEXT NOT NULL,
+                target_id INTEGER,
+                details TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (admin_id) REFERENCES users(id)
+            )
+        """)
+
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_admin_activity_created_at
+            ON admin_activity_logs (created_at)
+        """)
+
+
                 # Check for broken database relationships
         violations = connection.execute(
             "PRAGMA foreign_key_check"

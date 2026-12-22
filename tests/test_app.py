@@ -1935,7 +1935,9 @@ class RentalWorkflowTests(unittest.TestCase):
             "/list-item",
             data=self.listing_form_data(
                 image=(
-                    io.BytesIO(b"x" * (5 * 1024 * 1024 + 1)),
+                    io.BytesIO(
+                        b"\x89PNG\r\n\x1a\n" + b"x" * (5 * 1024 * 1024)
+                    ),
                     "large.png",
                 )
             ),
@@ -1943,9 +1945,11 @@ class RentalWorkflowTests(unittest.TestCase):
             headers={"Referer": "https://example.invalid/"},
         )
 
-        self.assertEqual(response.status_code, 413)
-        self.assertIn(b"Request too large", response.data)
-        self.assertIn(b"no larger than 5 MB", response.data)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn(
+            b"Image must be 5 MB or smaller.",
+            response.data,
+        )
         self.assertIn(b'href="/"', response.data)
         self.assertNotIn(b"example.invalid", response.data)
 
@@ -2149,12 +2153,23 @@ class RentalWorkflowTests(unittest.TestCase):
                 data={"dispute_reason": "The damage was pre-existing."},
             )
             self.assertEqual(dispute_response.status_code, 302)
-            self.sign_in_as(self.owner_id)
+            with self.database_connection() as connection:
+                admin_id = connection.execute(
+                    """
+                    INSERT INTO users (name, email, student_id, password, role)
+                    VALUES ('Security Reviewer', 'security-reviewer@test.example',
+                            'security-reviewer-1', 'unused', 'admin')
+                    """
+                ).lastrowid
+
+            self.sign_in_as(admin_id)
             resolution_response = self.client.post(
                 f"/damage-dispute/{request_id}/resolve",
                 data={"resolution": "revise", "damage_charge": "5"},
             )
             self.assertEqual(resolution_response.status_code, 302)
+
+            self.sign_in_as(self.owner_id)
             with self.database_connection() as connection:
                 connection.execute(
                     """
@@ -2458,12 +2473,39 @@ class RentalWorkflowTests(unittest.TestCase):
         )
 
         self.sign_in_as(self.owner_id)
+
         response = self.client.post(
             f"/admin/listings/{self.equipment_id}/remove"
+        )
+        self.assertEqual(response.status_code, 400)
+
+        response = self.client.post(
+            f"/admin/listings/{self.equipment_id}/remove",
+            data={"removal_reason": "Equipment is unsafe for students"},
         )
         self.assertEqual(response.status_code, 302)
 
         with self.database_connection() as connection:
+            activity = connection.execute(
+                """
+                SELECT admin_id, action, target_type, target_id, details
+                FROM admin_activity_logs
+                WHERE action = 'remove_listing' AND target_id = ?
+                """,
+                (self.equipment_id,),
+            ).fetchone()
+
+            self.assertEqual(
+                activity,
+                (
+                    self.owner_id,
+                    "remove_listing",
+                    "equipment",
+                    self.equipment_id,
+                    "Equipment is unsafe for students",
+                ),
+            )
+
             self.assertEqual(
                 connection.execute(
                     "SELECT is_removed FROM equipment WHERE id = ?",
@@ -2478,7 +2520,20 @@ class RentalWorkflowTests(unittest.TestCase):
                 ).fetchone()[0],
                 1,
             )
-
+        admin_dashboard_response = self.client.get("/admin")
+        self.assertEqual(admin_dashboard_response.status_code, 200)
+        self.assertIn(
+            b"Recent Administrator Activities",
+            admin_dashboard_response.data,
+        )
+        self.assertIn(
+            b"remove_listing",
+            admin_dashboard_response.data,
+        )
+        self.assertIn(
+            b"Equipment is unsafe for students",
+            admin_dashboard_response.data,
+        )
         self.assertEqual(
             self.client.get(f"/equipment/{self.equipment_id}").status_code,
             404,
@@ -2622,9 +2677,10 @@ class RentalWorkflowTests(unittest.TestCase):
             ).fetchone()[0]
 
         self.assertEqual(count, 3)
+
+
     def test_only_owner_can_upload_private_return_photo_before_condition_report(self):
         from PIL import Image
-
         with self.database_connection() as connection:
             request_id = connection.execute(
                 """
@@ -2694,6 +2750,112 @@ class RentalWorkflowTests(unittest.TestCase):
         response = self.client.post(f"/refund-deposit/{request_id}")
         self.assertEqual(response.status_code, 302)
 
+    def test_clickable_administrator_case_review_pages(self):
+        with self.database_connection() as connection:
+            admin_id = connection.execute(
+                """
+                INSERT INTO users (name, email, student_id, password, role)
+                VALUES ('Case Reviewer', 'case-reviewer@test.example',
+                        'case-reviewer-1', 'unused', 'admin')
+                """
+            ).lastrowid
+
+            overdue_id = connection.execute(
+                """
+                INSERT INTO borrowing_requests (
+                    equipment_id, borrower_id, start_date, end_date,
+                    status, payment_status, deposit_status,
+                    unreturned_review_opened_at,
+                    unreturned_review_deadline,
+                    unreturned_owner_evidence,
+                    unreturned_borrower_evidence
+                )
+                VALUES (?, ?, date('now', '-15 days'),
+                        date('now', '-10 days'),
+                        'Overdue', 'Paid', 'Held',
+                        datetime('now', '-3 days'),
+                        datetime('now', '-1 day'),
+                        'Equipment not returned',
+                        'Borrower statement')
+                """,
+                (self.equipment_id, self.borrower_id),
+            ).lastrowid
+
+            dispute_id = connection.execute(
+                """
+                INSERT INTO borrowing_requests (
+                    equipment_id, borrower_id, start_date, end_date,
+                    status, payment_status, deposit_status,
+                    damage_status, damage_report, damage_charge,
+                    damage_reported_at, damage_dispute_status,
+                    damage_disputed_at, damage_dispute_reason
+                )
+                VALUES (?, ?, date('now', '-20 days'),
+                        date('now', '-19 days'),
+                        'Completed', 'Paid', 'Held',
+                        'Damaged', 'Broken handle', 10,
+                        CURRENT_TIMESTAMP, 'Pending',
+                        CURRENT_TIMESTAMP, 'Damage already existed')
+                """,
+                (self.equipment_id, self.borrower_id),
+            ).lastrowid
+
+        overdue_url = f"/admin/cases/overdue/{overdue_id}"
+        dispute_url = f"/admin/cases/damage/{dispute_id}"
+
+        self.sign_in_as(self.borrower_id)
+        self.assertEqual(self.client.get(overdue_url).status_code, 403)
+        self.assertEqual(self.client.get(dispute_url).status_code, 403)
+
+        self.sign_in_as(admin_id)
+
+        response = self.client.get("/admin")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(overdue_url.encode(), response.data)
+        self.assertIn(dispute_url.encode(), response.data)
+
+        response = self.client.get(overdue_url)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Record decision", response.data)
+        self.assertIn(b"Equipment not returned", response.data)
+
+        response = self.client.get(dispute_url)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Resolve dispute", response.data)
+        self.assertIn(b"Damage already existed", response.data)
+
+        response = self.client.post(
+            f"/admin/rentals/{overdue_id}/unreturned-decision",
+            data={
+                "decision": "Lost",
+                "loss_charge": "0",
+                "reason": "Evidence reviewed by administrator",
+            },
+        )
+        self.assertEqual(response.status_code, 302)
+
+        response = self.client.post(
+            f"/damage-dispute/{dispute_id}/resolve",
+            data={"resolution": "cancel"},
+        )
+        self.assertEqual(response.status_code, 302)
+
+        with self.database_connection() as connection:
+            activities = connection.execute(
+                """
+                SELECT action, target_id FROM admin_activity_logs
+                WHERE admin_id = ?
+                """,
+                (admin_id,),
+            ).fetchall()
+
+            self.assertIn(
+                ("overdue_rental_decision", overdue_id), activities
+            )
+            self.assertIn(
+                ("damage_dispute_resolved", dispute_id), activities
+            )
+
     def test_administrator_can_resolve_open_damage_dispute(self):
         with self.database_connection() as connection:
             admin_id = connection.execute(
@@ -2739,6 +2901,24 @@ class RentalWorkflowTests(unittest.TestCase):
                 self.assertIn("no-store", photo_response.headers["Cache-Control"])
         response = self.client.get("/admin")
         self.assertEqual(response.status_code, 200)
+        self.assertIn(b"System Overview", response.data)
+
+        self.assertRegex(
+            response.data,
+            rb"<h3>Total Users</h3>\s*<p>3</p>",
+        )
+        self.assertRegex(
+            response.data,
+            rb"<h3>Active Equipment</h3>\s*<p>1</p>",
+        )
+        self.assertRegex(
+            response.data,
+            rb"<h3>Total Rentals</h3>\s*<p>1</p>",
+        )
+        self.assertRegex(
+            response.data,
+            rb"<h3>Open Damage Disputes</h3>\s*<p>1</p>",
+        )
         self.assertIn(b"Damage was pre-existing", response.data)
         self.assertIn(photo_url.encode(), response.data)
         response = self.client.post(
@@ -3064,6 +3244,16 @@ class RentalWorkflowTests(unittest.TestCase):
 
         response = self.client.post(f"/settle-damage/{request_id}")
         self.assertEqual(response.status_code, 409)
+        with self.database_connection() as connection:
+            admin_id = connection.execute(
+                """
+                INSERT INTO users (name, email, student_id, password, role)
+                VALUES ('Damage Reviewer', 'damage-reviewer@test.example',
+                        'damage-reviewer-1', 'unused', 'admin')
+                """
+            ).lastrowid
+
+        self.sign_in_as(admin_id)
         response = self.client.post(
             f"/damage-dispute/{request_id}/resolve",
             data={"resolution": "revise", "damage_charge": "25"},
@@ -3085,6 +3275,7 @@ class RentalWorkflowTests(unittest.TestCase):
             data={"resolution": "revise", "damage_charge": "12"},
         )
         self.assertEqual(response.status_code, 302)
+        self.sign_in_as(self.owner_id)
         response = self.client.post(f"/settle-damage/{request_id}")
         self.assertEqual(response.status_code, 409)
 
@@ -3241,14 +3432,11 @@ class RentalWorkflowTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 403)
 
-    def test_owner_cannot_uphold_but_can_cancel_a_disputed_damage_charge(self):
-        for resolution, expected_status, expected_charge in (
-            ("uphold", "Pending", 10.0),
-            ("cancel", "Cancelled", 0.0),
-        ):
+    def test_owner_cannot_resolve_damage_disputes(self):
+        for resolution in ("uphold", "revise", "cancel"):
             with self.subTest(resolution=resolution):
                 with self.database_connection() as connection:
-                    connection.execute(
+                    cursor = connection.execute(
                         """
                         INSERT INTO borrowing_requests (
                             equipment_id, borrower_id, start_date, end_date,
@@ -3259,43 +3447,49 @@ class RentalWorkflowTests(unittest.TestCase):
                         """,
                         (self.equipment_id, self.borrower_id),
                     )
-                    request_id = connection.execute(
-                        "SELECT id FROM borrowing_requests ORDER BY id DESC LIMIT 1"
-                    ).fetchone()[0]
+                    request_id = cursor.lastrowid
 
                 self.sign_in_as(self.owner_id)
                 response = self.client.post(
                     f"/damage-status/{request_id}/damaged",
-                    data={"damage_report": "Broken handle", "damage_charge": "10"},
+                    data={
+                        "damage_report": "Broken handle",
+                        "damage_charge": "10",
+                    },
                 )
                 self.assertEqual(response.status_code, 302)
 
                 self.sign_in_as(self.borrower_id)
                 response = self.client.post(
                     f"/damage-dispute/{request_id}",
-                    data={"dispute_reason": "This was not damaged by me."},
+                    data={"dispute_reason": "I did not cause this damage."},
                 )
                 self.assertEqual(response.status_code, 302)
 
                 self.sign_in_as(self.owner_id)
                 response = self.client.post(
                     f"/damage-dispute/{request_id}/resolve",
-                    data={"resolution": resolution},
+                    data={
+                        "resolution": resolution,
+                        "damage_charge": "5",
+                    },
                 )
-                self.assertEqual(response.status_code, 403 if resolution == "uphold" else 302)
+
+                self.assertEqual(response.status_code, 403)
+
                 with self.database_connection() as connection:
-                    self.assertEqual(
-                        connection.execute(
-                            """
-                            SELECT damage_dispute_status,
-                                   damage_dispute_resolution,
-                                   damage_charge
-                            FROM borrowing_requests WHERE id = ?
-                            """,
-                            (request_id,),
-                        ).fetchone(),
-                        (expected_status, "" if resolution == "uphold" else expected_status, expected_charge),
-                    )
+                    result = connection.execute(
+                        """
+                        SELECT damage_dispute_status,
+                               damage_dispute_resolution,
+                               damage_charge
+                        FROM borrowing_requests
+                        WHERE id = ?
+                        """,
+                        (request_id,),
+                    ).fetchone()
+
+                self.assertEqual(result, ("Pending", "", 10.0))
 
     def test_cancelled_damage_dispute_allows_refund_not_settlement(self):
         with self.database_connection() as connection:
@@ -3331,12 +3525,23 @@ class RentalWorkflowTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 302)
 
-        self.sign_in_as(self.owner_id)
+        with self.database_connection() as connection:
+            admin_id = connection.execute(
+                """
+                INSERT INTO users (name, email, student_id, password, role)
+                VALUES ('Dispute Reviewer', 'dispute-reviewer@test.example',
+                        'dispute-reviewer-1', 'unused', 'admin')
+                """
+            ).lastrowid
+
+        self.sign_in_as(admin_id)
         response = self.client.post(
             f"/damage-dispute/{request_id}/resolve",
             data={"resolution": "cancel"},
         )
         self.assertEqual(response.status_code, 302)
+
+        self.sign_in_as(self.owner_id)
 
         with self.database_connection() as connection:
             connection.execute(

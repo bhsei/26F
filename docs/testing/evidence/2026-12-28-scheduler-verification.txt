@@ -1,0 +1,28 @@
+CampusShare Backup and Reminder Scheduler Verification
+Date: 2026-12-28
+Project: CampusShare (Team 26F)
+Branch: main
+
+Database backup:
+- Backup script redirected to current GitHub project.
+- Database backup created successfully.
+- Inspection-photo ZIP backup created successfully.
+- ZIP integrity check: PASS.
+- Scheduled task execution result: 0.
+- Missed runs: 0.
+
+Rental reminders:
+- Reminder script redirected to current GitHub project.
+- 15-minute repetition schedule preserved.
+- Scheduled task execution result: 0.
+- Missed runs: 0.
+- No eligible approved rentals in current database.
+- Automated reminder tests: 3 passed, 5 subtests passed.
+
+Full regression:
+Command: python -m pytest -q --tb=short
+Result: 123 passed, 55 subtests passed in 87.71s
+Failures: 0
+
+Status: PASS - scheduler execution and automated regression verified.
+Note: Actual reminder delivery with an eligible rental remains to be demonstrated.

@@ -1,0 +1,26 @@
+CampusShare Rental Return Reminder Verification
+Date: 2026-12-28
+Project: CampusShare (Team 26F)
+Branch: main
+
+Automated tests:
+Command:
+python -m pytest tests/test_app.py -k "return_reminder or scheduled_return_reminder or hourly_return_reminder" -q --tb=short
+
+Result:
+3 passed
+5 subtests passed
+108 deselected
+Failures: 0
+
+Verified behaviour:
+- Reminders are created for eligible approved rentals.
+- Borrowers receive an in-app notification.
+- Duplicate reminders are prevented.
+- Beijing local date is handled correctly.
+- Hourly rental reminders use a 24-hour window.
+
+Limitation:
+Actual reminder delivery using an eligible rental in the live application remains to be demonstrated.
+
+Status: AUTOMATED TESTS PASSED

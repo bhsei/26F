@@ -4,15 +4,17 @@
 |---|---|
 | **Project** | CampusShare (Team 26F) |
 | **Document** | Software Requirements Specification |
-| **Version** | v0.5.1 (follow-up verification revision, 2026-12-28) |
-| **Date** | 2026-12-28 |
+| **Version** | v0.5.2 (final verification revision) |
+| **Date** | 2026-12-30 |
 | **Author** | Sandra Masiwa (system design and documentation) |
 | **Team** | Turay Edward Joe (backend and business logic), Amanda Nancy Skaikay (requirements analysis and usability review), Sandra Masiwa (system design and documentation) |
 | **Standard followed** | ISO/IEC/IEEE 29148:2018 (structure adapted for a course project) |
-| **Supersedes** | v0.5.0 (2026-12-15) |
+| **Supersedes** | v0.5.1 (2026-12-28) |
 | **Location** | `docs/requirements/SRS4.0.md` |
 
-**Revision basis (2026-12-28):** This revision adds follow-up verification evidence for Windows scheduler execution, rental reminder automated tests, and database backup restoration. It updates the evidence recorded for FR-EXT-06, FR-NTF-04, and NFR-REL-02, while retaining their Partial status because live reminder delivery and listing-photo backup remain unverified. No requirement IDs or application behaviour are changed.
+**Revision basis (2026-12-30):** This revision records the final project cleanup, 123 passing tests, 55 passing subtests, improved dispute access-control tests and scheduler startup verification. Requirement statuses and evidence have been updated. Application business logic and requirement IDs remain unchanged.
+
+**Previous revision basis (2026-12-28):** This revision adds follow-up verification evidence for Windows scheduler execution, rental reminder automated tests, and database backup restoration. It updates the evidence recorded for FR-EXT-06, FR-NTF-04, and NFR-REL-02, while retaining their Partial status because live reminder delivery and listing-photo backup remain unverified. No requirement IDs or application behaviour are changed.
 
 ## Revision history
 
@@ -25,6 +27,7 @@
 | v0.4.1 | 2026-11-29 | Team 26F | Documented commit `9ef5438`; recorded 95-test and 96-test runs; corrected duplicate TC ID |
 | **v0.5.0** | **2026-12-15** | **Team 26F** | **Consolidated testing-package revision: resolves SRS-01 to SRS-14; aligns FR-PAY-01, FR-PAY-02, FR-PAY-06, FR-PAY-07, FR-PAY-08, SEC-07, SEC-12, SEC-15, NFR-REL-02, Â§3.5, Â§4.1, Â§4.2, Â§4.3 with the implementation and evidence; adds Declared/Refund Declared/Settlement states, Expired listing status, Revised/Cancelled/Upheld dispute states; adds AT-01 to AT-11 to Â§5.3 and maps them in Â§5.4; adds Â§5.5 verification results and traceability to `docs/testing/`; promotes FR-REQ-10, FR-PAY-07, FR-MTG-05, NFR-USE-03 to Done; records build-traceability gap OBS-01 and defect DEF-01** |
 | **v0.5.1** | **2026-12-28** | **Team 26F** | **Follow-up verification: records successful Windows scheduler execution, return-reminder automated tests, database backup restoration and full regression results; updates FR-EXT-06, FR-NTF-04 and NFR-REL-02 evidence; retains documented limitations.** |
+| **v0.5.2** | **2026-12-30** | **Team 26F** | Final project cleanup, regression verification, improved security and scheduler tests, and requirement status updates. |
 
 ## Table of contents
 
@@ -177,7 +180,7 @@ CampusShare has one account type with a role field. Full detail is in `user-role
 | FR-EXT-01 | The system shall provide a browser-based user interface for all functions, supported in the current versions of Chrome, Edge, Firefox, and Safari. (desktop Safari required; see section 6.2, question 13) | M | To verify | D |
 | FR-EXT-03 | Send account verification, password reset, and opt-in notification emails. If delivery fails, keep the unverified account and show a signup warning, preserve the generic password-reset response for privacy, and keep the in-app notification with a delivery warning. | M | Done | T |
 | FR-EXT-04 | The system shall keep persistent data in one SQLite database file. If the database cannot be opened or written, the system shall show a styled error page and make no partial change. *(error behavior proposed, to confirm)* | M | Done | T |
-| FR-EXT-05 | The system shall store uploaded photos on local disk. If a stored photo is missing, the system shall show the page without it instead of failing. *(proposed, to confirm)* | S | To verify | T |
+| FR-EXT-05 | The system shall store uploaded photos on local disk. If a stored photo is missing, the system shall show the page without it instead of failing. *(proposed, to confirm)* | S | Partial | T |
 | FR-EXT-06 | The system shall run return reminders and database backups through scripts started by the operating-system scheduler. The system shall work normally when the scheduler is not set up; reminders and backups then do not run. | S | Partial | I |
 | FR-EXT-07 | The system shall provide simulated payment through a QR-code link served by the application. The signed-in borrower reports payment before the link expires after 10 minutes. The payment remains **Declared** until the owner confirms receipt, then becomes **Paid**. No money moves. | M | Done | T |
 
@@ -291,7 +294,7 @@ CampusShare has one account type with a role field. Full detail is in `user-role
 | FR-PAY-06 | The system shall let the owner record the refund of the full deposit only when the rental is Completed, the deposit is Held, and the condition is Good Condition. The refund is a two-step record: the owner declares the refund (**Refund Declared**) and the borrower confirms receipt (**Refunded**). | M | Done | T |
 | FR-PAY-07 | The system shall apply a damage charge against the held deposit only after the 48-hour review period from the damage report has ended. A resolved dispute does not shorten the 48-hour period. | S | **Done** | T |
 | FR-PAY-08 | The system shall let the borrower view a damage report and submit a dispute within 48 hours of the report. Only an independent administrator may uphold, revise, or cancel a submitted dispute. Neither the owner nor borrower may resolve it. The outcome shall be recorded. | S | Done | T |
-| FR-PAY-11 | The system shall let the borrower pay a late fee after the rental is completed. | S | To verify | T |
+| FR-PAY-11 | The system shall let the borrower pay a late fee after the rental is completed. | S | Done | T |
 | FR-PAY-12 | The system shall not let a rental with a price above zero be marked returned until its payment is recorded as Paid. | M | Done | T |
 | FR-PAY-13 | The system shall show the rental fee and the security deposit as separate amounts, state that the deposit is not part of the rental fee, and let the borrower pay in this order: the rental fee after confirming to proceed (FR-MTG-03), then condition photos (FR-MTG-05), then the deposit. | M | Done | T |
 | FR-PAY-14 | The system shall refund the rental fee and release the deposit if the owner rejects a request after the borrower has paid. | M | Done | T |
@@ -407,7 +410,7 @@ CampusShare has one account type with a role field. Full detail is in `user-role
 
 *SEC-07 note (v0.5.0, resolves SRS-14):* the implementation stores each failed attempt with its own time and counts that account's failures newer than 15 minutes before checking the password; it refuses sign-in when there are 5 or more. The block therefore ends when the **first** of the five counted failures is older than 15 minutes â€” a rolling window from the first counted failure, not a fixed 15 minutes from the 6th attempt. Example: failures at 10:00â€“10:04 and a 6th attempt at 10:05 give a block until about 10:15 (about 10 minutes after the 6th attempt). The v0.4.1 wording ("block further login attempts for 15 minutes after 5 failed attempts") was ambiguous; the wording above is the implemented behaviour and matches TC-12 and `test_login_throttles_repeated_failures_and_clears_after_success` (which stores all five failures at the same time and therefore does not distinguish the two models). Count is per email address; the IP address is stored but not used. Observation OBS-02.
 
-*SEC-08 team comment:* Needs fixing. Status changed from Not Done to Partial because G-16 records that request status changes are now checked.
+*SEC-08 note:* Ownership, state checks and administrator-only dispute resolution have automated coverage. The requirement remains Partial pending verification of all owner-only and borrower-only actions.
 
 *SEC-11 delivery dependency:* Track real-inbox delivery separately under FR-EXT-03.
 
@@ -859,8 +862,8 @@ This table links every requirement to the evidence recorded for it. The historic
 | FR-EXT-01 | D | To verify | TC-30 (team-reported); desktop Safari evidenced; browser versions not recorded |
 | FR-EXT-03 | T | Done | TC-31; TC-02 verification-email evidence; SMTP mocked (AUT-05) |
 | FR-EXT-04 | T | Done | `test_database_open_failure_shows_styled_error_for_signed_in_user`, `test_failed_listing_insert_rolls_back_database_changes` |
-| FR-EXT-05 | T | To verify | `test_missing_listing_photo_leaves_browse_and_item_detail_usable` |
-| FR-EXT-06 | I | Partial | Windows scheduled backup and reminder tasks: execution result 0, missed runs 0; `2026-12-28-scheduler-verification.txt`. Live reminder delivery with an eligible rental remains unverified |
+| FR-EXT-05 | T | Partial | `test_missing_listing_photo_leaves_browse_and_item_detail_usable`; Listing photo fallback verified; other photo contexts remain to verify. |
+| FR-EXT-06 | I | Partial | Windows scheduled backup and reminder tasks: execution result 0, missed runs 0; `2026-12-28-scheduler-verification.txt`. Live reminder delivery with an eligible rental remains unverified; Startup test confirms routes register without importing backup or reminder scripts. |
 | FR-EXT-07 | T | Done | TC-32, AT-01; `test_borrower_request_approval_and_demo_payment`; QR page evidence |
 | FR-AUTH-01 | T | Done | Automated tests (registration and email verification) |
 | FR-AUTH-02 | T | Done | TC-01; automated tests |
@@ -902,8 +905,8 @@ This table links every requirement to the evidence recorded for it. The historic
 | FR-PAY-05 | T | Done | TC-09, AT-04; `test_owner_can_record_zero_damage_charge`, `test_owner_cannot_record_negative_damage_charge`, `test_owner_can_record_good_condition_on_return` |
 | FR-PAY-06 | T | Done | TC-18; `test_deposit_refund_requires_completed_held_good_condition` |
 | FR-PAY-07 | T | **Done** | TC-25; `test_damage_charge_cannot_be_settled_before_48_hour_review_window` |
-| FR-PAY-08 | T | Done | TC-26, updated AT-05; `test_owner_cannot_resolve_damage_disputes`, `test_borrower_cannot_dispute_after_review_window_or_dispute_another_rental`, `test_expired_dispute_cancels_charge_and_allows_deposit_refund`, `test_cancelled_damage_dispute_allows_refund_not_settlement` |
-| FR-PAY-11 | T | To verify | `test_only_borrower_can_pay_completed_late_fee` |
+| FR-PAY-08 | T | Done | TC-26, updated AT-05; `test_owner_cannot_resolve_damage_disputes`, `test_borrower_cannot_dispute_after_review_window_or_dispute_another_rental`, `test_expired_dispute_cancels_charge_and_allows_deposit_refund`, `test_cancelled_damage_dispute_allows_refund_not_settlement`; Both owner and borrower are forbidden from upholding, revising or cancelling disputes. |
+| FR-PAY-11 | T | Done | `test_only_borrower_can_pay_completed_late_fee`; Borrower declaration, owner confirmation and duplicate-action rejection verified. |
 | FR-PAY-12 | T | Done | `test_paid_rental_cannot_be_completed_before_payment` |
 | FR-PAY-13 | T | Done | AT-01, AT-02; `test_borrower_request_approval_and_demo_payment`; QR page and deposit evidence; DEF-01 open |
 | FR-PAY-14 | T | Done | TC-23; `test_paid_pending_rejection_refunds_payment_and_held_deposit`, `test_non_owner_cannot_reject_paid_pending_request` |
@@ -921,7 +924,7 @@ This table links every requirement to the evidence recorded for it. The historic
 | FR-NTF-01 | T | Done | TC-26, AT-10, AT-11; `test_borrower_request_approval_and_demo_payment`, `test_owner_can_reject_pending_request`, `test_owner_can_record_and_settle_damage_within_deposit`; notification evidence |
 | FR-NTF-02 | T | Done | **No test case** â€” see Â§5.5 uncovered list |
 | FR-NTF-03 | T | Done | `test_user_can_mark_only_their_own_notifications_as_read` |
-| FR-NTF-04 | T | Partial | `test_return_reminder_is_created_once_for_rental_due_tomorrow`, `test_scheduled_return_reminder_uses_campus_date`, `test_hourly_return_reminder_waits_until_24_hours_before_end`; 3 tests and 5 subtests passed; `2026-12-28-return-reminder-verification.txt`. Live delivery remains to be demonstrated |
+| FR-NTF-04 | T | Partial | `test_return_reminder_is_created_once_for_rental_due_tomorrow`, `test_scheduled_return_reminder_uses_campus_date`, `test_hourly_return_reminder_waits_until_24_hours_before_end`; 3 tests and 5 subtests passed; `2026-12-28-return-reminder-verification.txt`. Live delivery remains to be demonstrated; Daily rentals use a day-before reminder; hourly rentals use a 24-hour window. |
 | FR-NTF-05 | D | Partial | TC-31 (opt-in step); `test_notification_email_is_opt_in_and_sent_to_recipient` |
 | FR-NTF-06 | T | Done | TC-14, TC-15; badge evidence |
 | FR-NTF-07 | T | Done | Notifications badge evidence (count accuracy not checked) |
@@ -943,7 +946,7 @@ This table links every requirement to the evidence recorded for it. The historic
 | SEC-05 | T | Done | TC-11; `test_short_password_and_missing_csrf_token_are_rejected`, `test_logout_requires_csrf_and_does_not_mutate_on_get` |
 | SEC-06 | T | Done | `test_login_session_timeout_and_cookie_security_attributes` |
 | SEC-07 | T | Done | TC-12; `test_login_throttles_repeated_failures_and_clears_after_success`; rolling-window semantics (OBS-02, SRS-14) |
-| SEC-08 | T | Partial | TC-10; `test_only_listing_owner_can_open_edit_save_or_delete`, `test_non_owner_cannot_reject_paid_pending_request`, `test_handover_roles_and_replay_are_enforced`, `test_only_borrower_can_pay_completed_late_fee` |
+| SEC-08 | T | Partial | TC-10; `test_only_listing_owner_can_open_edit_save_or_delete`, `test_non_owner_cannot_reject_paid_pending_request`, `test_handover_roles_and_replay_are_enforced`, `test_only_borrower_can_pay_completed_late_fee`; Dispute tests verify that neither owner nor borrower can resolve a submitted dispute. |
 | SEC-09 | T | Partial | AT-04; `test_browse_rejects_page_numbers_outside_sqlite_range`, `test_invalid_listing_amount_returns_styled_validation_error`, `test_listing_forms_reject_unknown_sharing_type` |
 | SEC-10 | I | Done | No `execute(f"...")` calls found; queries use `?` parameters |
 | SEC-11 | T | Done | TC-16; `test_password_reset_link_can_only_be_used_once`, `test_forgot_password_handles_unknown_and_registered_emails` |
@@ -957,14 +960,14 @@ This table links every requirement to the evidence recorded for it. The historic
 | NFR-USE-02 | T | Done | `test_unknown_url_uses_styled_not_found_page`, `test_past_rental_date_is_rejected_with_styled_error`; styled error evidence |
 | NFR-USE-03 | D | **Done** | TC-17 (three pages at 360 px); iPhone screenshots; other pages OBS-04 |
 | NFR-REL-01 | T | Done | `test_sqlite_foreign_keys_are_enabled_on_application_connections`, `test_sqlite_foreign_keys_prevent_deleting_referenced_records`, `test_database_initialization_rejects_existing_orphan_records` |
-| NFR-REL-02 | I | Partial | `test_backup_is_a_valid_copy_of_the_source_database`, `test_evidence_backup_includes_only_referenced_photos`; daily Windows scheduler verified; restored ZIP database passed `PRAGMA integrity_check`; `2026-12-28-scheduler-verification.txt` and `2026-12-28-database-restoration-verification.txt`. Listing photos remain excluded |
+| NFR-REL-02 | I | Partial | `test_backup_is_a_valid_copy_of_the_source_database`, `test_evidence_backup_includes_only_referenced_photos`; daily Windows scheduler verified; restored ZIP database passed `PRAGMA integrity_check`; `2026-12-28-scheduler-verification.txt` and `2026-12-28-database-restoration-verification.txt`. Listing photos remain excluded; Scheduled execution and restoration verified; unattended daily operation and live photo restoration still require confirmation. |
 | NFR-MNT-01 | I | Done | `requirements.txt` lists Flask 3.1.3, Flask-WTF 1.2.2, qrcode[pil] 8.2 |
 | NFR-MNT-02 | I | Done | 118 test methods in 5 test files; `campusshare_routes.py` â‰ˆ5,874 lines (G-28 open) |
 | NFR-POR-01 | D | Done | **No test case** â€” see Â§5.5 uncovered list; macOS screenshots only |
 | FR-DAT-01 | T | Done | `test_account_deletion_requires_password_and_confirm_word`, `test_account_deletion_blocks_open_rentals_and_preserves_completed_history` |
 | FR-DAT-02 | T | Partial | `test_retention_cleanup_previews_without_changing_rows`, `test_retention_cleanup_applies_only_eligible_rows`; retention periods need team approval |
 
-### 5.5 Verification and test results (initial verification: 2026-12-15; follow-up: 2026-12-28)
+### 5.5 Verification and test results (initial verification: 2026-12-15; follow-ups: 2026-12-28 and 2026-12-30)
 
 A testing package dated 2026-12-15 verifies this SRS against the application. Full detail is in `docs/testing/` (README, TEST_PLAN, TEST_CASES, TEST_EXECUTION_REPORT, REQUIREMENT_TRACEABILITY_MATRIX, AUTOMATED_TEST_REPORT, TESTING_STRATEGY_AND_COMPLETION_CHECKLIST, evidence/).
 
@@ -996,6 +999,8 @@ A testing package dated 2026-12-15 verifies this SRS against the application. Fu
 **Full regression verification update (2026-12-28):** The command `python -m pytest -q --tb=short` completed successfully on the current `main` branch. Result: **123 passed, 55 subtests passed, 0 failures**, in 87.71 seconds. This is the full automated test-suite result and is separate from the historical 2026-12-15 testing-package counts and the 2026-12-23 administrator-only test run.
 
 **Current administrator verification update (2026-12-23):** `python -m pytest tests/test_app.py -q --tb=short` returned **111 passed, 55 subtests passed** in the team integration branch. This result covers test_app.py, not the entire multi-file suite. The verification counts above describe the historical 2026-12-15 package and have not been recalculated.
+
+**Final regression verification (2026-12-30):** The clean automated test suite returned **123 passed, 55 subtests passed and 0 failures** in 72.74 seconds. The two improved security and startup tests were retested after formatting cleanup: 2 passed and 3 subtests passed. Duplicate backup tests were excluded. Evidence is recorded in `docs/testing/evidence/2026-12-30-final-regression.txt`. Test improvements are recorded in commit `870613c`. Historical requirement coverage counts below are retained and have not been recalculated.
 
 #### 5.5.3 Requirement coverage (107 active IDs)
 
@@ -1326,5 +1331,5 @@ These are recorded so the team can decide whether to add requirements or leave a
 
 ---
 
-*End of SRS v0.5.1.*
+*End of SRS v0.5.2.*
 

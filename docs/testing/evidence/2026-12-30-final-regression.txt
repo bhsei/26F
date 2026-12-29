@@ -1,0 +1,27 @@
+﻿CampusShare Final Regression Verification
+Date: 2026-12-30
+Project: CampusShare (Team 26F)
+Branch: main
+Base commit: 6236b81
+
+Command:
+python -m pytest tests -q --tb=short
+
+Results:
+123 tests passed
+55 subtests passed
+0 failures
+Execution time: 72.74 seconds
+
+Verified improvements:
+- Duplicate backup tests removed from the active test folder.
+- Owner and borrower dispute-resolution restrictions tested.
+- Application startup without scheduler script imports tested.
+- All six active test files passed.
+- Application business logic unchanged.
+
+Note:
+The test improvements were present in the working tree
+when this regression run was performed.
+
+Status: PASS

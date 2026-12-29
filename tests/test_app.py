@@ -3466,6 +3466,17 @@ class RentalWorkflowTests(unittest.TestCase):
                 )
                 self.assertEqual(response.status_code, 302)
 
+                # Borrower cannot resolve the dispute.
+                self.sign_in_as(self.borrower_id)
+                response = self.client.post(
+                    f"/damage-dispute/{request_id}/resolve",
+                    data={
+                        "resolution": resolution,
+                        "damage_charge": "5",
+                    },
+                )
+                self.assertEqual(response.status_code, 403)
+
                 self.sign_in_as(self.owner_id)
                 response = self.client.post(
                     f"/damage-dispute/{request_id}/resolve",

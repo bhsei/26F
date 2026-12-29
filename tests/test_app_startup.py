@@ -24,6 +24,7 @@ class DirectAppStartupTests(unittest.TestCase):
                 """
                 import os
                 import runpy
+                import sys
                 import sqlite3
                 import database
                 from flask import Flask
@@ -34,6 +35,8 @@ class DirectAppStartupTests(unittest.TestCase):
                 )
 
                 def inspect_routes(self, **kwargs):
+                    print("BACKUP_SCRIPT_LOADED=" + str("database_backup" in sys.modules))
+                    print("REMINDER_SCRIPT_LOADED=" + str("rental_reminders" in sys.modules))
                     print("SERVER_HOST=" + str(kwargs.get("host")))
                     print("SERVER_PORT=" + str(kwargs.get("port")))
                     print("SERVER_DEBUG=" + str(kwargs.get("debug")))
@@ -66,6 +69,8 @@ class DirectAppStartupTests(unittest.TestCase):
         self.assertIn("SERVER_HOST=127.0.0.1", result.stdout)
         self.assertIn("SERVER_PORT=5000", result.stdout)
         self.assertIn("SERVER_DEBUG=False", result.stdout)
+        self.assertIn("BACKUP_SCRIPT_LOADED=False", result.stdout)
+        self.assertIn("REMINDER_SCRIPT_LOADED=False", result.stdout)
 
 
 if __name__ == "__main__":

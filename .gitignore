@@ -1,18 +1,43 @@
-campusshare.db
-.env
+# Python environments
+.venv/
+venv/
+
+# Python cache and testing
 __pycache__/
 *.pyc
-.venv/
-venv/campusshare.db
-backups/
-static/uploads/
-app_backup.py
-test_results.txt
-test_evidence_2026-10-21.txt
+.pytest_cache/
+.coverage
+htmlcov/
 
-# Local databases and project backups
-/campusshare.db
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Local databases
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+
+# Local storage and private photos
 /instance/
+/static/uploads/
+/backups/
+
+# Development backups
 /CampusShare_Saved_Backup/
 *.bak
 *_backup.py
+!/database_backup.py
+!/tests/test_database_backup.py
+
+# Temporary development logs
+test_results.txt
+test_errors.txt
+hourly_errors.txt
+test_evidence_2026-10-21.txt
+
+# Operating system files
+.DS_Store
+Thumbs.db

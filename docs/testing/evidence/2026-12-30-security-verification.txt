@@ -1,0 +1,29 @@
+﻿CampusShare Security Verification
+Date: 2026-12-30
+Base commit: 12e06e0
+
+Requirements: SEC-08 and SEC-09
+
+Access control:
+- Meetup permissions and repeated-action protection.
+- Unrelated-user rental restrictions.
+- Financial action authorization.
+- Ownership and rental-state guard inspection.
+
+Input validation:
+- Registration and login length limits.
+- Search and pagination validation.
+- Notification preference validation.
+- Create and Edit Listing text limits.
+- Monetary amount boundaries.
+- Verification email validation.
+- Account deletion password limits.
+
+Full regression:
+129 passed
+99 subtests passed
+0 failures
+Execution time: 103.01 seconds
+
+Status: PASS for reviewed workflows.
+Test and application changes were present in the working tree.

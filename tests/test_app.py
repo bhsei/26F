@@ -120,6 +120,415 @@ class RentalWorkflowTests(unittest.TestCase):
                 """,
                 (request_id,),
             ).fetchone()
+    def test_financial_actions_enforce_user_roles(self):
+        from flask import url_for
+
+        with self.database_connection() as connection:
+            outsider_id = connection.execute(
+                """
+                INSERT INTO users (
+                    name, email, student_id, password, email_verified
+                ) VALUES (?, ?, ?, ?, 1)
+                """,
+                (
+                    "Other Student",
+                    "finance-outsider@test.example",
+                    "finance-outsider-1",
+                    generate_password_hash("test-password-long"),
+                ),
+            ).lastrowid
+
+        scenarios = (
+            ("confirm_rental_payment_receipt",
+             "Pending", "Declared", "Pending", "Unpaid",
+             self.owner_id, self.borrower_id),
+
+            ("confirm_deposit",
+             "Pending", "Paid", "Declared", "Unpaid",
+             self.owner_id, self.borrower_id),
+
+            ("confirm_refund_receipt",
+             "Completed", "Paid", "Refund Declared", "Unpaid",
+             self.borrower_id, self.owner_id),
+
+            ("pay_late_fee",
+             "Completed", "Paid", "Held", "Unpaid",
+             self.borrower_id, self.owner_id),
+
+            ("confirm_late_fee_receipt",
+             "Completed", "Paid", "Held", "Declared",
+             self.owner_id, self.borrower_id),
+        )
+
+        for (
+            endpoint, status, payment, deposit,
+            late_status, allowed_user, wrong_user
+        ) in scenarios:
+
+            with self.subTest(endpoint=endpoint):
+                with self.database_connection() as connection:
+                    request_id = connection.execute(
+                        """
+                        INSERT INTO borrowing_requests (
+                            equipment_id, borrower_id,
+                            start_date, end_date, status,
+                            payment_status, deposit_status,
+                            late_fee, late_fee_status
+                        )
+                        VALUES (?, ?, ?, ?, ?, ?, ?, 24, ?)
+                        """,
+                        (
+                            self.equipment_id,
+                            self.borrower_id,
+                            "2026-11-01",
+                            "2026-11-02",
+                            status,
+                            payment,
+                            deposit,
+                            late_status,
+                        ),
+                    ).lastrowid
+
+                    before = connection.execute(
+                        "SELECT * FROM borrowing_requests WHERE id=?",
+                        (request_id,),
+                    ).fetchone()
+
+                with campusshare.app.test_request_context():
+                    url = url_for(endpoint, request_id=request_id)
+
+                for user_id in (outsider_id, wrong_user):
+                    self.sign_in_as(user_id)
+                    response = self.client.post(url)
+
+                    self.assertIn(
+                        response.status_code,
+                        (403, 404, 409),
+                    )
+
+                    with self.database_connection() as connection:
+                        after = connection.execute(
+                            "SELECT * FROM borrowing_requests WHERE id=?",
+                            (request_id,),
+                        ).fetchone()
+
+                    self.assertEqual(before, after)
+
+                self.sign_in_as(allowed_user)
+                response = self.client.post(url)
+                self.assertEqual(response.status_code, 302)
+
+    def test_server_rejects_invalid_input(self):
+        registration = {
+            "name": "New Student",
+            "student_id": "new-student-1",
+            "email": "newstudent@buaa.edu.cn",
+            "password": "A-test-password-42!",
+            "confirm_password": "A-test-password-42!",
+        }
+
+        for field, value in (
+            ("name", "A" * 101),
+            ("student_id", "A" * 51),
+            ("email", "a" * 245 + "@buaa.edu.cn"),
+        ):
+            with self.subTest(registration_field=field):
+                data = dict(registration)
+                data[field] = value
+
+                with patch(
+                    "campusshare_routes.generate_password_hash",
+                    side_effect=AssertionError("Invalid registration accepted"),
+                ):
+                    response = self.client.post("/register", data=data)
+
+                self.assertEqual(response.status_code, 400)
+                self.assertIn(b"error-container", response.data)
+
+        for email, password in (
+            ("", "test-password-long"),
+            ("owner@test.example", ""),
+            ("a" * 255, "test-password-long"),
+            ("owner@test.example", "A" * 129),
+        ):
+            with self.subTest(login_email_length=len(email),
+                              password_length=len(password)):
+                response = self.client.post(
+                    "/login",
+                    data={"email": email, "password": password},
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertIn(b"error-container", response.data)
+
+        self.sign_in_as(self.borrower_id)
+
+        for query in (
+            {"page": "abc"},
+            {"page": "-1"},
+            {"page": "0"},
+            {"page": "9" * 30},
+            {"q": "A" * 201},
+            {"category": "A" * 101},
+            {"status": "A" * 31},
+        ):
+            with self.subTest(query=query):
+                response = self.client.get("/browse", query_string=query)
+                self.assertEqual(response.status_code, 400)
+                self.assertIn(b"error-container", response.data)
+
+        self.assertEqual(
+            self.client.get("/browse?page=1").status_code,
+            200,
+        )
+
+    def test_invalid_notification_preference_is_rejected(self):
+        from flask import url_for
+
+        self.sign_in_as(self.borrower_id)
+
+        with self.database_connection() as connection:
+            connection.execute(
+                "UPDATE users SET notification_emails_enabled=1 WHERE id=?",
+                (self.borrower_id,),
+            )
+
+        with campusshare.app.test_request_context():
+            url = url_for("update_notification_email_preference")
+
+        response = self.client.post(
+            url,
+            data={"notification_emails_enabled": "invalid"},
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn(b"error-container", response.data)
+
+        with self.database_connection() as connection:
+            self.assertEqual(
+                connection.execute(
+                    "SELECT notification_emails_enabled FROM users WHERE id=?",
+                    (self.borrower_id,),
+                ).fetchone()[0],
+                1,
+            )
+
+        # An unchecked checkbox must still disable email notifications.
+        self.assertEqual(self.client.post(url, data={}).status_code, 302)
+
+        with self.database_connection() as connection:
+            self.assertEqual(
+                connection.execute(
+                    "SELECT notification_emails_enabled FROM users WHERE id=?",
+                    (self.borrower_id,),
+                ).fetchone()[0],
+                0,
+            )
+
+    def test_listing_text_length_limits(self):
+        from flask import url_for
+        from campusshare_routes import listing_text_error
+
+        self.sign_in_as(self.owner_id)
+
+        with campusshare.app.test_request_context():
+            urls = (
+                url_for("list_item"),
+                url_for("edit_listing", equipment_id=self.equipment_id),
+            )
+
+        limits = {
+            "item_name": 100,
+            "category": 100,
+            "description": 2000,
+            "condition": 50,
+            "location": 200,
+        }
+
+        with self.database_connection() as connection:
+            before = connection.execute(
+                "SELECT * FROM equipment ORDER BY id"
+            ).fetchall()
+
+        for field, maximum in limits.items():
+            values = {name: "Valid" for name in limits}
+            values[field] = "A" * maximum
+
+            self.assertIsNone(listing_text_error(**values))
+
+            for url in urls:
+                with self.subTest(field=field, url=url):
+                    data = self.listing_form_data(
+                        **{field: "A" * (maximum + 1)}
+                    )
+
+                    response = self.client.post(url, data=data)
+
+                    self.assertEqual(response.status_code, 400)
+                    self.assertIn(b"error-container", response.data)
+
+                    with self.database_connection() as connection:
+                        after = connection.execute(
+                            "SELECT * FROM equipment ORDER BY id"
+                        ).fetchall()
+
+                    self.assertEqual(before, after)
+
+    def test_final_validation_boundaries(self):
+        from campusshare_routes import parse_amount
+        from flask import url_for
+
+        with campusshare.app.test_request_context():
+            delete_url = url_for("delete_account")
+
+        for value in (
+            "-1", "nan", "inf", "abc",
+            "1000000.01", "1e308"
+        ):
+            with self.subTest(amount=value):
+                amount, error = parse_amount(value, "Price")
+                self.assertIsNone(amount)
+                self.assertIsNotNone(error)
+
+        self.assertEqual(parse_amount("0", "Price"), (0.0, None))
+        self.assertEqual(
+            parse_amount("1000000", "Price"),
+            (1000000.0, None),
+        )
+
+        for email in (
+            "",
+            "invalid-email",
+            "invalid email@buaa.edu.cn",
+            "a" * 245 + "@buaa.edu.cn",
+        ):
+            with self.subTest(email_length=len(email)):
+                response = self.client.post(
+                    "/resend-verification",
+                    data={"email": email},
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertIn(b"error-container", response.data)
+
+        self.sign_in_as(self.borrower_id)
+
+        for password in ("", "A" * 129):
+            with self.subTest(password_length=len(password)):
+                response = self.client.post(
+                    delete_url,
+                    data={
+                        "confirmation": "DELETE",
+                        "password": password,
+                    },
+                )
+                self.assertEqual(response.status_code, 403)
+                self.assertIn(b"error-container", response.data)
+
+        with self.database_connection() as connection:
+            self.assertIsNone(
+                connection.execute(
+                    "SELECT deleted_at FROM users WHERE id=?",
+                    (self.borrower_id,),
+                ).fetchone()[0]
+            )
+
+    def test_unrelated_user_cannot_manage_pending_rental(self):
+        from campusshare_routes import china_now
+
+        today = china_now().date()
+
+        with self.database_connection() as connection:
+            outsider_id = connection.execute(
+                """
+                INSERT INTO users (
+                    name, email, student_id, password, email_verified
+                ) VALUES (?, ?, ?, ?, 1)
+                """,
+                (
+                    "Other Student",
+                    "outsider@test.example",
+                    "outsider-1",
+                    generate_password_hash("test-password-long"),
+                ),
+            ).lastrowid
+
+            request_id = connection.execute(
+                """
+                INSERT INTO borrowing_requests (
+                    equipment_id, borrower_id, start_date, end_date, status
+                ) VALUES (?, ?, ?, ?, 'Pending')
+                """,
+                (
+                    self.equipment_id,
+                    self.borrower_id,
+                    (today + timedelta(days=1)).isoformat(),
+                    (today + timedelta(days=2)).isoformat(),
+                ),
+            ).lastrowid
+
+        meetup_data = {
+            "meetup_at": (
+                china_now() + timedelta(hours=1)
+            ).strftime("%Y-%m-%dT%H:%M"),
+            "meetup_location": "Campus library",
+        }
+
+        schedule_url = f"/requests/{request_id}/schedule-meetup"
+        confirm_url = f"/requests/{request_id}/confirm-meetup"
+
+        self.sign_in_as(outsider_id)
+
+        for url, data in (
+            (schedule_url, meetup_data),
+            (f"/requests/{request_id}/reject", {}),
+            (f"/rentals/{request_id}/cancel", {}),
+        ):
+            with self.subTest(url=url):
+                response = self.client.post(url, data=data)
+                self.assertIn(response.status_code, (403, 404, 409))
+
+        with self.database_connection() as connection:
+            self.assertEqual(
+                connection.execute(
+                    "SELECT status, meetup_status FROM borrowing_requests WHERE id=?",
+                    (request_id,),
+                ).fetchone(),
+                ("Pending", "Not Scheduled"),
+            )
+
+        # The legitimate owner proposes a meetup.
+        self.sign_in_as(self.owner_id)
+        self.assertEqual(
+            self.client.post(schedule_url, data=meetup_data).status_code,
+            302,
+        )
+
+        # An unrelated student cannot confirm or reschedule it.
+        self.sign_in_as(outsider_id)
+
+        self.assertIn(
+            self.client.post(confirm_url).status_code,
+            (403, 404, 409),
+        )
+        self.assertIn(
+            self.client.post(schedule_url, data=meetup_data).status_code,
+            (403, 404, 409),
+        )
+
+        with self.database_connection() as connection:
+            self.assertEqual(
+                connection.execute(
+                    "SELECT status, meetup_status FROM borrowing_requests WHERE id=?",
+                    (request_id,),
+                ).fetchone(),
+                ("Pending", "Proposed"),
+            )
+
+        # The legitimate borrower can still confirm.
+        self.sign_in_as(self.borrower_id)
+        self.assertEqual(
+            self.client.post(confirm_url).status_code,
+            302,
+        )
 
     def listing_form_data(self, **overrides):
         today = date.today()
@@ -204,30 +613,64 @@ class RentalWorkflowTests(unittest.TestCase):
         from PIL import Image
         from itsdangerous import TimestampSigner
 
-        # Owner schedules the meetup
-        self.sign_in_as(self.owner_id)
-        owner_page = self.client.get("/requests").data
-        self.assertIn(f"/requests/{request_id}/schedule-meetup".encode(), owner_page)
-        self.assertIn(f"/requests/{request_id}/reject".encode(), owner_page)
+               # Prepare valid meetup details
         meetup_time = (
             china_now() + timedelta(hours=1)
         ).strftime("%Y-%m-%dT%H:%M")
 
-        response = self.client.post(
-            f"/requests/{request_id}/schedule-meetup",
-            data={
-                "meetup_at": meetup_time,
-                "meetup_location": "Campus library entrance",
-            },
+        schedule_url = f"/requests/{request_id}/schedule-meetup"
+        confirm_url = f"/requests/{request_id}/confirm-meetup"
+
+        meetup_data = {
+            "meetup_at": meetup_time,
+            "meetup_location": "Campus library entrance",
+        }
+
+        # Borrower cannot schedule or confirm an unproposed meetup
+        self.sign_in_as(self.borrower_id)
+        self.assertEqual(
+            self.client.post(schedule_url, data=meetup_data).status_code,
+            409,
         )
+        self.assertEqual(
+            self.client.post(confirm_url).status_code,
+            409,
+        )
+
+        # Owner schedules the meetup
+        self.sign_in_as(self.owner_id)
+        owner_page = self.client.get("/requests").data
+        self.assertIn(schedule_url.encode(), owner_page)
+        self.assertIn(f"/requests/{request_id}/reject".encode(), owner_page)
+
+        response = self.client.post(schedule_url, data=meetup_data)
         self.assertEqual(response.status_code, 302)
+
+        # Owner cannot confirm on behalf of the borrower
+        self.assertEqual(
+            self.client.post(confirm_url).status_code,
+            409,
+        )
 
         # Borrower confirms the meetup
         self.sign_in_as(self.borrower_id)
-        response = self.client.post(
-            f"/requests/{request_id}/confirm-meetup"
-        )
+        response = self.client.post(confirm_url)
         self.assertEqual(response.status_code, 302)
+
+        # Repeated confirmation is rejected
+        self.assertEqual(
+            self.client.post(confirm_url).status_code,
+            409,
+        )
+
+        # Owner cannot reschedule a confirmed meetup
+        self.sign_in_as(self.owner_id)
+        self.assertEqual(
+            self.client.post(schedule_url, data=meetup_data).status_code,
+            409,
+        )
+
+        self.sign_in_as(self.borrower_id)
 
         # Simulate the meetup taking place in the test database
         with self.database_connection() as connection:

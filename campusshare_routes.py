@@ -271,6 +271,25 @@ def require_admin():
     return None
 
 
+def listing_text_error(item_name, category, description, condition, location):
+    fields = (
+        ("Equipment name", item_name, 100),
+        ("Category", category, 100),
+        ("Description", description, 2000),
+        ("Condition", condition, 50),
+        ("Location", location, 200),
+    )
+
+    for label, value, maximum in fields:
+        if not value:
+            return f"{label} is required."
+
+        if len(value) > maximum:
+            return f"{label} must not exceed {maximum} characters."
+
+    return None
+
+
 def parse_amount(value, field_name):
     try:
         amount = float(value or 0)
@@ -279,6 +298,9 @@ def parse_amount(value, field_name):
 
     if not math.isfinite(amount) or amount < 0:
         return None, f"{field_name} must be zero or greater."
+
+    if amount > 1000000:
+        return None, f"{field_name} must not exceed 1,000,000."
 
     return amount, None
 
@@ -448,6 +470,13 @@ def register():
         confirm_password = request.form.get("confirm_password", "")
         if not name or not student_id or not password or not confirm_password:
             return error_response("Complete all registration fields.")
+        if len(name) > 100:
+            return error_response("Name must not exceed 100 characters.", 400)
+        if len(student_id) > 50:
+            return error_response("Student ID must not exceed 50 characters.", 400)
+        if len(email) > 254:
+            return error_response("Email address is too long.", 400)
+
         local_part, separator, domain = email.partition("@")
         if (not separator or not local_part or domain != "buaa.edu.cn"
                 or any(character.isspace() for character in email)):
@@ -551,6 +580,9 @@ def login():
 
         email = request.form.get("email", "").strip().lower()
         password = request.form.get("password", "")
+        if not email or not password or len(email) > 254 or len(password) > 128:
+            return error_response("Enter a valid email and password.", 400)
+
         ip_address = request.remote_addr or "unknown"
 
         connection = connect_database(application.DATABASE)
@@ -657,6 +689,18 @@ def login():
 def resend_verification():
     if request.method == "POST":
         email = request.form.get("email", "").strip().lower()
+        local, separator, domain = email.partition("@")
+
+        if (
+            len(email) > 254
+            or not separator
+            or not local
+            or not domain
+            or "@" in domain
+            or any(character.isspace() for character in email)
+        ):
+            return error_response("Enter a valid email address.", 400)
+
         ip_address = request.remote_addr or "unknown"
         connection = connect_database(application.DATABASE)
         connection.execute(
@@ -1355,6 +1399,12 @@ def list_item():
         available_until = request.form.get("available_until", "")
         location = request.form.get("location", "").strip()
 
+        text_error = listing_text_error(
+            item_name, category, description, condition, location
+        )
+        if text_error:
+            return error_response(text_error, 400)
+
         try:
             available_from_date = datetime.strptime(
                 available_from, "%Y-%m-%d"
@@ -1470,7 +1520,21 @@ def browse():
     search = request.args.get("q", "").strip()
     category = request.args.get("category", "").strip()
     status = request.args.get("status", "").strip()
-    page = max(1, request.args.get("page", 1, type=int))
+    if len(search) > 200 or len(category) > 100 or len(status) > 30:
+        return error_response("Search or filter input is too long.", 400)
+
+    raw_page = request.args.get("page", "1").strip()
+
+    if not raw_page.isascii() or not raw_page.isdecimal():
+        return error_response("Enter a valid page number.", 400)
+
+    if len(raw_page) > 19:
+        return error_response("The requested page number is too large.", 400)
+
+    page = int(raw_page)
+
+    if page < 1:
+        return error_response("Page number must be at least 1.", 400)
     page_size = 24
     offset = (page - 1) * page_size
     if offset > 2**63 - 1:
@@ -3110,6 +3174,13 @@ def edit_listing(equipment_id):
         available_until = request.form.get("available_until", "")
         location = request.form.get("location", "").strip()
 
+        text_error = listing_text_error(
+            item_name, category, description, condition, location
+        )
+        if text_error:
+            connection.close()
+            return error_response(text_error, 400)
+
         try:
             available_from_date = datetime.strptime(
                 available_from, "%Y-%m-%d"
@@ -3956,6 +4027,10 @@ def delete_account():
         return error_response("Type DELETE to confirm account deletion.", 400)
 
     password = request.form.get("password", "")
+
+    if not password or len(password) > 128:
+        return error_response("Incorrect account password.", 403)
+
     connection = connect_database(application.DATABASE, timeout=30)
     try:
         connection.execute("BEGIN IMMEDIATE")
@@ -4092,7 +4167,12 @@ def update_notification_email_preference():
     if "user_id" not in session:
         return redirect(url_for("login"))
 
-    enabled = 1 if request.form.get("notification_emails_enabled") == "1" else 0
+    preference = request.form.get("notification_emails_enabled", "0")
+
+    if preference not in ("0", "1"):
+        return error_response("Invalid notification preference.", 400)
+
+    enabled = int(preference)
     connection = connect_database(application.DATABASE, timeout=30)
     cursor = connection.execute(
         """

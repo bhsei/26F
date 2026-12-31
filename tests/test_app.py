@@ -3342,7 +3342,8 @@ class RentalWorkflowTests(unittest.TestCase):
             with self.client.get(photo_url) as photo_response:
                 self.assertEqual(photo_response.status_code, 200)
                 self.assertIn("no-store", photo_response.headers["Cache-Control"])
-        response = self.client.get("/admin")
+        with patch.object(campusshare.app, "instance_path", self.temp_dir.name):
+            response = self.client.get("/admin")
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"System Overview", response.data)
 
@@ -3364,6 +3365,42 @@ class RentalWorkflowTests(unittest.TestCase):
         )
         self.assertIn(b"Damage was pre-existing", response.data)
         self.assertIn(photo_url.encode(), response.data)
+
+        case_url = f"/admin/cases/damage/{request_id}"
+
+        with patch.object(campusshare.app, "instance_path", self.temp_dir.name):
+            response = self.client.get(case_url)
+            self.assertEqual(response.status_code, 200)
+            self.assertIn(photo_url.encode(), response.data)
+
+            # Simulate a missing file while preserving its database record.
+            os.remove(os.path.join(photo_folder, "evidence.jpg"))
+
+            for user_id, page in (
+                (admin_id, "/admin"),
+                (admin_id, case_url),
+                (self.borrower_id, "/my-rentals"),
+                (self.owner_id, "/requests"),
+            ):
+                with self.subTest(page=page):
+                    self.sign_in_as(user_id)
+                    page_response = self.client.get(page)
+
+                    self.assertEqual(page_response.status_code, 200)
+                    self.assertIn(
+                        b"Inspection photo unavailable.",
+                        page_response.data,
+                    )
+                    self.assertNotIn(
+                        photo_url.encode(),
+                        page_response.data,
+                    )
+
+            self.sign_in_as(self.borrower_id)
+            self.assertEqual(self.client.get(photo_url).status_code, 404)
+
+        self.sign_in_as(admin_id)
+
         response = self.client.post(
             f"/damage-dispute/{request_id}/resolve",
             data={"resolution": "uphold"},

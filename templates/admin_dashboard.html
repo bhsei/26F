@@ -158,8 +158,12 @@
                 <p><strong>Damage report:</strong> {{ dispute[4] }}</p>
                 <p><strong>Borrower’s dispute:</strong> {{ dispute[5] }}</p>
                 <p>Current charge: ¥{{ "%.2f"|format(dispute[6]) }}; held deposit: ¥{{ "%.2f"|format(dispute[7]) }}</p>
-                {% for photo_id, stage in dispute_photos.get(dispute[0], []) %}
+                {% for photo_id, stage, available in dispute_photos.get(dispute[0], []) %}
+                {% if available %}
                 <p><a href="{{ url_for('view_inspection_photo', photo_id=photo_id) }}">{{ stage|capitalize }} inspection photo</a></p>
+                {% else %}
+                <p>Inspection photo unavailable.</p>
+                {% endif %}
                 {% endfor %}
                 {% if administrator_id in (dispute[8], dispute[9]) %}
                 <p>An independent administrator must review this dispute.</p>

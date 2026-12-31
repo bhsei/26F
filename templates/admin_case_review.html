@@ -72,8 +72,12 @@
                 {% if administrator_id in (case[8], case[9]) %}
                     <p>Another administrator must resolve this dispute.</p>
                 {% else %}
-                    {% for photo_id, stage in photos %}
+                    {% for photo_id, stage, available in photos %}
+                    {% if available %}
                     <p><a href="{{ url_for('view_inspection_photo', photo_id=photo_id) }}">{{ stage|capitalize }} inspection photo</a></p>
+                    {% else %}
+                    <p>Inspection photo unavailable.</p>
+                    {% endif %}
                     {% endfor %}
 
                     <form method="POST" action="{{ url_for('resolve_damage_dispute', request_id=case[0]) }}">

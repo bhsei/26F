@@ -391,6 +391,29 @@ def render_listing_date_error(template_name, field_errors, form_values, item=Non
     ), 400
 
 
+def inspection_photo_available(filename):
+    if (
+        not filename
+        or os.path.basename(filename) != filename
+        or not filename.lower().endswith(".jpg")
+    ):
+        return False
+
+    folder = os.path.realpath(
+        os.path.join(current_app.instance_path, "inspection_photos")
+    )
+
+    path = os.path.realpath(os.path.join(folder, filename))
+
+    try:
+        return (
+            os.path.commonpath((folder, path)) == folder
+            and os.path.isfile(path)
+        )
+    except (ValueError, OSError):
+        return False
+
+
 def store_equipment_image(upload):
     if upload is None or not upload.filename:
         return None, None
@@ -926,16 +949,16 @@ def admin_dashboard(case_type=None, case_id=None):
         )
     }
     dispute_photos = {}
-    for rental_id, photo_id, stage in connection.execute(
+    for rental_id, photo_id, stage, filename in connection.execute(
         """
-        SELECT photo.borrowing_request_id, photo.id, photo.stage
+        SELECT photo.borrowing_request_id, photo.id, photo.stage, photo.image_path
         FROM rental_condition_photos AS photo
         JOIN borrowing_requests AS rental ON rental.id = photo.borrowing_request_id
         WHERE rental.damage_dispute_status = 'Pending'
         ORDER BY photo.id
         """
     ):
-                dispute_photos.setdefault(rental_id, []).append((photo_id, stage))
+                dispute_photos.setdefault(rental_id, []).append((photo_id, stage, inspection_photo_available(filename)))
 
     admin_activities = connection.execute(
 
@@ -2974,7 +2997,8 @@ FROM borrowing_requests
             p.id,
             p.borrowing_request_id,
             p.stage,
-            p.created_at
+            p.created_at,
+            p.image_path
         FROM rental_condition_photos AS p
 
         JOIN borrowing_requests AS br
@@ -2999,7 +3023,8 @@ FROM borrowing_requests
         photos_by_rental[request_id].append({
             "id": photo[0],
             "stage": photo[2],
-            "created_at": photo[3]
+            "created_at": photo[3],
+            "available": inspection_photo_available(photo[4])
         })
 
     connection.close()
@@ -3777,7 +3802,8 @@ FROM borrowing_requests
             p.id,
             p.borrowing_request_id,
             p.stage,
-            p.created_at
+            p.created_at,
+            p.image_path
         FROM rental_condition_photos AS p
 
         JOIN borrowing_requests AS br
@@ -3804,7 +3830,8 @@ FROM borrowing_requests
         photos_by_request[request_id].append({
             "id": photo[0],
             "stage": photo[2],
-            "created_at": photo[3]
+            "created_at": photo[3],
+            "available": inspection_photo_available(photo[4])
         })
 
     connection.close()

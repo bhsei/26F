@@ -123,6 +123,7 @@
             padding: 8px;
         ">
 
+            {% if photo['available'] %}
             <a
                 href="{{ url_for('view_inspection_photo', photo_id=photo['id']) }}"
                 target="_blank"
@@ -142,6 +143,9 @@
                 >
 
             </a>
+            {% else %}
+            <p>Inspection photo unavailable.</p>
+            {% endif %}
 
             <p style="font-size: 13px; margin-top: 8px;">
                 {{ photo['stage']|capitalize }} Inspection

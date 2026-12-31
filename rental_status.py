@@ -1,7 +1,7 @@
 from notification_utils import create_notification
 
 
-def mark_overdue_and_notify(connection):
+def mark_overdue_and_notify(connection, *, send_reminders=True):
     """Mark overdue rentals and notify borrowers once."""
     reminders_created = 0
 
@@ -61,6 +61,9 @@ def mark_overdue_and_notify(connection):
             """,
             (request_id,),
         )
+
+        if not send_reminders:
+            continue
 
         reminder = connection.execute(
             """

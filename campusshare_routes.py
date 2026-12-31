@@ -112,7 +112,7 @@ def mark_overdue_rentals():
     try:
         connection.execute("BEGIN IMMEDIATE")
 
-        mark_overdue_and_notify(connection)
+        mark_overdue_and_notify(connection, send_reminders=False)
 
         opened_reviews = connection.execute(
             """

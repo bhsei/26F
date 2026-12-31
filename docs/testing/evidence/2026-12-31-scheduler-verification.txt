@@ -1,0 +1,25 @@
+CampusShare Scheduler Independence Verification
+Date: 2026-12-31
+Requirement: FR-EXT-06
+
+Windows backup scheduler:
+Last execution result: 0.
+Missed runs: 0.
+Next backup: 2027-01-01 02:00.
+
+Reminder scheduler:
+Live return and overdue email delivery verified.
+Duplicate reminders prevented.
+
+Application independence:
+Application starts without loading scheduler scripts.
+Website updates overdue rental statuses without sending scheduled reminders.
+Scheduled reminder execution subsequently creates the notification.
+
+Targeted tests: 13 passed, 5 subtests passed.
+Full regression: 133 passed, 103 subtests passed.
+Duration: 82.33 seconds.
+Failures: 0.
+
+Windows verification: PASS.
+macOS and Linux scheduling not independently tested.

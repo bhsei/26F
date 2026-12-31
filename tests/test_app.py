@@ -1700,6 +1700,18 @@ class RentalWorkflowTests(unittest.TestCase):
             )
             self.assertEqual(
                 connection.execute(
+                    "SELECT COUNT(*) FROM notifications WHERE user_id = ? AND message LIKE '%is overdue%'",
+                    (self.borrower_id,),
+                ).fetchone()[0],
+                0,
+            )
+
+        from rental_reminders import create_overdue_reminders
+        self.assertEqual(create_overdue_reminders(campusshare.DATABASE), 1)
+
+        with self.database_connection() as connection:
+            self.assertEqual(
+                connection.execute(
                     """
                     SELECT user_id, message
                     FROM notifications

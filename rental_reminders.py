@@ -3,6 +3,7 @@ import os
 
 from database import connect_database
 from notification_utils import create_notification
+from rental_status import mark_overdue_and_notify
 
 
 DATABASE = os.path.join(os.path.dirname(__file__), "campusshare.db")
@@ -116,8 +117,26 @@ def expire_unpaid_requests(database_path, now=None):
         connection.close()
 
 
+
+def create_overdue_reminders(database_path):
+    connection = connect_database(database_path, timeout=30)
+    try:
+        connection.execute("BEGIN IMMEDIATE")
+        count = mark_overdue_and_notify(connection)
+        connection.commit()
+        return count
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
+
+
 if __name__ == "__main__":
     expired_count = expire_unpaid_requests(DATABASE)
     print(f"Expired {expired_count} unpaid request(s).")
     count = create_due_return_reminders(DATABASE)
     print(f"Created {count} return reminder(s).")
+
+    overdue_count = create_overdue_reminders(DATABASE)
+    print(f"Created {overdue_count} overdue reminder(s).")

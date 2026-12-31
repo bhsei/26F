@@ -24,6 +24,7 @@ from app import app, serializer
 from database import connect_database
 from email_utils import send_password_reset_email, send_verification_email
 from notification_utils import create_notification
+from rental_status import mark_overdue_and_notify
 
 
 # China Standard Time (UTC+8) for CampusShare rental activities.
@@ -111,81 +112,7 @@ def mark_overdue_rentals():
     try:
         connection.execute("BEGIN IMMEDIATE")
 
-        overdue_rentals = connection.execute(
-            """
-            SELECT borrowing_requests.id,
-                   borrowing_requests.borrower_id,
-                   equipment.item_name
-            FROM borrowing_requests
-            JOIN equipment
-              ON borrowing_requests.equipment_id = equipment.id
-            WHERE borrowing_requests.status IN ('Approved', 'Overdue')
-              AND borrowing_requests.awaiting_handover = 0
-              AND (
-                  (
-                      borrowing_requests.price_unit = 'hour'
-                      AND borrowing_requests.end_time IS NOT NULL
-                      AND datetime(
-                          borrowing_requests.end_date || ' ' ||
-                          borrowing_requests.end_time
-                      ) < datetime('now', '+8 hours')
-                  )
-                  OR
-                  (
-                      COALESCE(
-                          borrowing_requests.price_unit, 'day'
-                      ) <> 'hour'
-                      AND date(borrowing_requests.end_date)
-                          < date('now', '+8 hours')
-                  )
-              )
-            """
-        ).fetchall()
-
-        for request_id, borrower_id, item_name in overdue_rentals:
-            connection.execute(
-                """
-                UPDATE borrowing_requests
-                SET status = 'Overdue'
-                WHERE id = ?
-                  AND status = 'Approved'
-                  AND awaiting_handover = 0
-                  AND (
-                      (
-                          price_unit = 'hour'
-                          AND end_time IS NOT NULL
-                          AND datetime(end_date || ' ' || end_time)
-                              < datetime('now', '+8 hours')
-                      )
-                      OR
-                      (
-                          COALESCE(price_unit, 'day') <> 'hour'
-                          AND date(end_date)
-                             < date('now', '+8 hours')
-                      )
-                  )
-                """,
-                (request_id,),
-            )
-
-            reminder = connection.execute(
-                """
-                INSERT OR IGNORE INTO rental_reminders (
-                    borrowing_request_id, reminder_type
-                )
-                VALUES (?, 'rental_overdue')
-                """,
-                (request_id,),
-            )
-
-            if reminder.rowcount:
-                add_notification(
-                    connection,
-                    borrower_id,
-                    f"Your rental of {item_name} is overdue. "
-                    "Please return it as soon as possible.",
-                    url_for("my_rentals"),
-                )
+        mark_overdue_and_notify(connection)
 
         opened_reviews = connection.execute(
             """

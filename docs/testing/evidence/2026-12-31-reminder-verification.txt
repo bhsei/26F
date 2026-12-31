@@ -1,0 +1,21 @@
+CampusShare Rental Reminder Verification
+Date: 2026-12-31
+Requirement: FR-NTF-04
+
+Scheduled overdue reminder test: 1 passed.
+Full regression: 133 passed, 103 subtests passed.
+Failures: 0.
+Duration: 96.36 seconds.
+
+Live Windows scheduler verification:
+Return reminder received at 21:30:18.
+Overdue reminder received at 21:30:20.
+Both emails received in a real Beihang inbox.
+
+Repeated scheduler execution:
+Return notification count: 1.
+Overdue notification count: 1.
+Duplicate prevention: Passed.
+
+Temporary test records removed.
+Result: Passed.

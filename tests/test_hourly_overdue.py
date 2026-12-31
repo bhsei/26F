@@ -128,3 +128,36 @@ class HourlyOverdueTests(unittest.TestCase):
             self.check_rental_status(request_id),
             "Approved",
         )
+
+
+    def test_scheduled_overdue_reminder_is_created_once(self):
+        from rental_reminders import create_overdue_reminders
+
+        yesterday = china_now().date() - timedelta(days=1)
+
+        request_id = self.create_rental(
+            yesterday.isoformat(),
+            "12:00",
+        )
+
+        database = original_tests.campusshare.DATABASE
+
+        self.assertEqual(create_overdue_reminders(database), 1)
+        self.assertEqual(create_overdue_reminders(database), 0)
+
+        with self.database_connection() as connection:
+            status = connection.execute(
+                "SELECT status FROM borrowing_requests WHERE id = ?",
+                (request_id,),
+            ).fetchone()[0]
+
+            count = connection.execute(
+                """
+                SELECT COUNT(*) FROM notifications
+                WHERE user_id = ? AND message LIKE '%is overdue%'
+                """,
+                (self.borrower_id,),
+            ).fetchone()[0]
+
+        self.assertEqual(status, "Overdue")
+        self.assertEqual(count, 1)

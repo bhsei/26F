@@ -1,3 +1,5 @@
+param([switch]$EnableRetention)
+
 $projectRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $pythonPath = Join-Path $projectRoot ".venv\Scripts\python.exe"
 $backupScript = Join-Path $projectRoot "database_backup.py"
@@ -20,6 +22,7 @@ $escapedBackupScript = [System.Security.SecurityElement]::Escape($backupScript)
 $escapedProjectRoot = [System.Security.SecurityElement]::Escape($projectRoot)
 $escapedPhotoDirectory = [System.Security.SecurityElement]::Escape($photoDirectory)
 $escapedTaskUser = [System.Security.SecurityElement]::Escape($taskUser)
+$retentionArgs = if ($EnableRetention) { " --retention" } else { "" }
 $taskXml = @"
 <?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
@@ -51,7 +54,7 @@ $taskXml = @"
   <Actions Context="Author">
     <Exec>
       <Command>$escapedPythonPath</Command>
-      <Arguments>"$escapedBackupScript" --inspection-photos "$escapedPhotoDirectory"</Arguments>
+      <Arguments>"$escapedBackupScript" --inspection-photos "$escapedPhotoDirectory"$retentionArgs</Arguments>
       <WorkingDirectory>$escapedProjectRoot</WorkingDirectory>
     </Exec>
   </Actions>

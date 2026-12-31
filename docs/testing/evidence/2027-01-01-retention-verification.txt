@@ -1,0 +1,44 @@
+CampusShare Data Retention Verification
+Date: 2027-01-01
+Requirement: FR-DAT-02
+Project: CampusShare, Team 26F
+
+Policy:
+- Team approval confirmed.
+- Expired settled rental records and inspection photos removed.
+- Valid ratings preserved after rental expiry.
+- Unresolved financial records and disputes protected.
+- Messages and notifications: 12 calendar months.
+- Login and verification attempts: 24 hours.
+- Eligible rental reminders: 30 days.
+- Security logs: 90 days.
+- Backups: latest 14 distinct backup dates.
+
+Live verification:
+- Database migration completed successfully.
+- Foreign key check: no errors.
+- Backup integrity verification: PASS.
+- Retention preview: PASS, no eligible expired records.
+- Windows automatic retention enabled.
+- Scheduled execution: 2027-01-01 03:11:52.
+- Scheduled task result: 0.
+- Missed runs: 0.
+- Next scheduled execution: 2027-01-02 02:00.
+
+Automated verification:
+- Full regression before final retention-period alignment:
+  142 passed, 110 subtests passed, 0 failures.
+  Execution time: 119.37 seconds.
+- Final targeted regression after period alignment:
+  14 passed, 128 deselected, 0 failures.
+  Execution time: 6.77 seconds.
+
+Limitations:
+- Windows scheduled execution requires the configured user session.
+- Cleanup is blocked if complete backup verification fails.
+- Live preview found no expired records; actual deletion and protection
+  were verified using isolated test databases.
+- macOS and Linux scheduling was not independently verified.
+
+Status: PASS
+FR-DAT-02: Done

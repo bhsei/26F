@@ -488,9 +488,9 @@ v0.3 had no rule for how long personal data is kept or how it is deleted. The pe
 | ID | Requirement | Pri | Status | Ver |
 |---|---|---|---|---|
 | FR-DAT-01 | The system shall let a user request deletion of their account. On deletion the system shall remove the user's name, email, and student ID and show "Deleted user" instead, and shall keep the rental, payment, and rating records that the other party needs. | S | Done | T |
-| FR-DAT-02 | The system shall delete or anonymise each kind of data in the table below when its retention period ends. | S | Partial | T |
+| FR-DAT-02 | The system shall delete or anonymise each kind of data in the table below when its retention period ends. | S | Done | T |
 
-| Data | Purpose | Proposed retention | On account deletion |
+| Data | Purpose | Approved retention | On account deletion |
 |---|---|---|---|
 | Account data (name, email, student ID, password hash) | Login and showing the owner or borrower name | While the account exists | Removed; shown as "Deleted user" |
 | Listings and listing photos | Showing equipment | While the listing exists; a listing with request history is hidden, not deleted (FR-LST-05) | Listings are hidden |
@@ -504,7 +504,7 @@ v0.3 had no rule for how long personal data is kept or how it is deleted. The pe
 
 *FR-DAT-01 implementation note:* Account deletion requires password confirmation and is blocked while the user has open rentals. It replaces account identifiers with placeholders and preserves linked history.
 
-*FR-DAT-02 implementation note:* The manual cleanup command defaults to preview. It handles old attempt records, messages, notifications, eligible reminders, and selected rental text and meetup fields. It does not manage uploaded files, log rotation, or backup rotation, and retains the core rental records. The periods in the table still require team approval.
+*FR-DAT-02 implementation note:* The team approved the retention periods. Automatic daily retention is enabled on Windows at 02:00, following successful backup verification. Expired settled rentals and referenced inspection photos are removed while valid ratings are preserved. Unresolved financial transactions and disputes are protected. Messages and notifications expire after 12 calendar months, security logs after 90 days, and backups retain the latest 14 distinct backup dates. Multiple copies from the same date may be retained. Preview mode remains available. The Windows task requires the configured user to be logged in.
 
 ### 3.7 Withdrawn and merged IDs
 
@@ -965,7 +965,7 @@ This table links every requirement to the evidence recorded for it. The historic
 | NFR-MNT-02 | I | Done | 118 test methods in 5 test files; `campusshare_routes.py` â‰ˆ5,874 lines (G-28 open) |
 | NFR-POR-01 | D | Done | **No test case** â€” see Â§5.5 uncovered list; macOS screenshots only |
 | FR-DAT-01 | T | Done | `test_account_deletion_requires_password_and_confirm_word`, `test_account_deletion_blocks_open_rentals_and_preserves_completed_history` |
-| FR-DAT-02 | T | Partial | `test_retention_cleanup_previews_without_changing_rows`, `test_retention_cleanup_applies_only_eligible_rows`; retention periods need team approval |
+| FR-DAT-02 | T | Done | `test_retention_cleanup_previews_without_changing_rows`, `test_retention_expires_rentals_and_preserves_active_ratings`, `test_retention_preserves_unsettled_financial_records`, `test_backup_retention_integration`; Approved policy and Windows scheduled retention verified. Evidence: `2027-01-01-retention-verification.txt`. |
 
 ### 5.5 Verification and test results (initial verification: 2026-12-15; follow-ups: 2026-12-28 and 2026-12-30)
 
@@ -1102,7 +1102,7 @@ The decisions below are settled by the implementation, by the team's review of v
 | 8 | Which `Partial` and `To verify` items will be finished before Week 16? | Fixes the scope for the demonstration |
 | 9 | **Resolved; updated 2026-12-23:** submitted damage disputes are resolved exclusively by an independent administrator. The earlier owner revise/cancel policy is superseded. | FR-PAY-08, FR-ADM-03 |
 | 10 | Resolved in the local implementation: borrower confirmation is required for payment and approval. The owner may also record an inspection confirmation. | FR-MTG-03 |
-| 11 | Are the proposed data retention periods in section 3.6 acceptable? | Fixes FR-DAT-01 and FR-DAT-02 |
+| 11 | Are the proposed data retention periods in section 3.6 acceptable? | Fixes FR-DAT-01 and FR-DAT-02; team approval confirmed on 2027-01-01 |
 | 12 | Should CampusShare continue charging hourly rentals by rounding up to the next full hour, or should the team introduce per-minute pricing? | FR-REQ-05 and TC-20; the current system uses whole-hour billing |
 | 13 | Confirmed: the demonstration requires Chrome, Edge, Firefox, and desktop Safari. | FR-EXT-01 and TC-30 |
 | 14 | Is the performance target (2 seconds for 95% of requests, 1,000 listings, 50 users) the right target? | NFR-PERF-01 was marked *proposed* in v0.3 |
@@ -1208,7 +1208,7 @@ Team E reviewed v0.3 on 2026-11-01 (findings F-01 to F-15) and Team D on 2026-11
 | F-06 | Deposit and dispute states | FR-PAY-06 to FR-PAY-08, FR-PAY-15, section 3.5 allowed values, TC-25, TC-26 |
 | F-07 | Real payment scope | Sections 1.2, 2.5, 6.1, 6.3; FR-PAY-10 withdrawn |
 | F-08 | Student ID verification | SEC-01 note, sections 2.3 and 6.1 |
-| F-09 | Data retention and deletion | Section 3.6, FR-DAT-01, FR-DAT-02, question 11 |
+| F-09 | Data retention and deletion (implemented 2027-01-01) | Section 3.6, FR-DAT-01, FR-DAT-02, question 11 |
 | F-10 | Photo backup | NFR-REL-02, FR-EXT-05, G-26, section 6.1 |
 | F-11 | Condition photos | FR-MTG-05, rental_condition_photos in section 3.5 |
 | F-12 | Editing during a booking | FR-LST-09, TC-29 |

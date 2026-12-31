@@ -299,6 +299,19 @@ def add_notification(connection, user_id, message, link):
 
 
 def log_security_event(event, actor_id=None, request_id=None, outcome="success"):
+
+    if not current_app.testing:
+        from security_logs import write_security_event
+
+        try:
+            write_security_event(
+                os.path.join(current_app.instance_path, "security_logs"),
+                event, actor_id, request_id, outcome
+            )
+        except (OSError, ValueError):
+            current_app.logger.error("Could not persist security event.")
+
+
     current_app.logger.info(
         "security_event event=%s actor_id=%s request_id=%s outcome=%s",
         event,
@@ -3602,17 +3615,17 @@ def my_reviews():
             ratings.rating,
             ratings.comment,
             users.name,
-            equipment.item_name
+            COALESCE(equipment.item_name, 'Expired rental')
 
         FROM ratings
 
         JOIN users
         ON ratings.rater_id = users.id
 
-        JOIN borrowing_requests
+        LEFT JOIN borrowing_requests
         ON ratings.borrowing_request_id = borrowing_requests.id
 
-        JOIN equipment
+        LEFT JOIN equipment
         ON borrowing_requests.equipment_id = equipment.id
 
         WHERE ratings.rated_user_id = ?

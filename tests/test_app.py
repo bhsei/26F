@@ -5531,6 +5531,206 @@ class RentalWorkflowTests(unittest.TestCase):
             ).fetchone()[0], "[Message removed]")
         self.assertEqual(self.client.get("/dashboard").status_code, 302)
 
+
+    def test_retention_expires_rentals_and_preserves_active_ratings(self):
+        from pathlib import Path
+        from retention_cleanup import cleanup_database
+
+        folder = Path(self.temp_dir.name) / "expired_rental_photos"
+        folder.mkdir()
+
+        with self.database_connection() as connection:
+            # Simulate the older database schema.
+            definition = connection.execute(
+                "SELECT sql FROM sqlite_master WHERE name='ratings'"
+            ).fetchone()[0]
+
+            connection.execute("DROP TABLE ratings")
+            connection.execute(definition.replace(
+                "borrowing_request_id INTEGER,",
+                "borrowing_request_id INTEGER NOT NULL,"
+            ))
+
+            expired_id = connection.execute(
+                """
+                INSERT INTO borrowing_requests
+                (equipment_id, borrower_id, start_date, end_date,
+                 status, payment_status, deposit_status)
+                VALUES (?, ?, '2023-01-01', '2023-01-03',
+                        'Completed', 'Paid', 'Refunded')
+                """,
+                (self.equipment_id, self.borrower_id)
+            ).lastrowid
+
+            protected_id = connection.execute(
+                """
+                INSERT INTO borrowing_requests
+                (equipment_id, borrower_id, start_date, end_date,
+                 status, payment_status, deposit_status)
+                VALUES (?, ?, '2023-01-01', '2023-01-03',
+                        'Completed', 'Paid', 'Held')
+                """,
+                (self.equipment_id, self.borrower_id)
+            ).lastrowid
+
+            connection.execute(
+                """
+                INSERT INTO ratings
+                (borrowing_request_id, rater_id, rated_user_id, rating)
+                VALUES (?, ?, ?, 5)
+                """,
+                (expired_id, self.owner_id, self.borrower_id)
+            )
+
+        campusshare.init_db()
+
+        with self.database_connection() as connection:
+            column = next(
+                row for row in connection.execute("PRAGMA table_info(ratings)")
+                if row[1] == "borrowing_request_id"
+            )
+            self.assertEqual(column[3], 0)
+
+        now = datetime(2026, 12, 31, tzinfo=timezone.utc)
+
+        preview = cleanup_database(
+            campusshare.DATABASE, now=now,
+            photo_directory=folder, expire_rentals=True
+        )
+        self.assertEqual(preview["expired_rentals"], 1)
+
+        with self.database_connection() as connection:
+            self.assertEqual(connection.execute(
+                "SELECT COUNT(*) FROM borrowing_requests"
+            ).fetchone()[0], 2)
+
+        result = cleanup_database(
+            campusshare.DATABASE, apply=True,
+            now=now, photo_directory=folder, expire_rentals=True
+        )
+        self.assertEqual(result["expired_rentals"], 1)
+
+        with self.database_connection() as connection:
+            self.assertEqual(connection.execute(
+                "SELECT id FROM borrowing_requests"
+            ).fetchall(), [(protected_id,)])
+
+            self.assertEqual(connection.execute(
+                "SELECT borrowing_request_id, rating FROM ratings"
+            ).fetchone(), (None, 5))
+
+            self.assertEqual(connection.execute(
+                "PRAGMA foreign_key_check"
+            ).fetchall(), [])
+
+        self.sign_in_as(self.borrower_id)
+        response = self.client.get("/my-reviews")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"Expired rental", response.data)
+
+
+    def test_backup_retention_integration(self):
+        import sqlite3
+        import sys
+        from contextlib import closing
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from database_backup import create_backup, main
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            database = create_backup(campusshare.DATABASE, root)
+            backups = root / "backups"
+            photos = root / "photos"
+            photos.mkdir()
+
+            with closing(sqlite3.connect(database)) as connection:
+                connection.execute(
+                    "INSERT INTO login_attempts "
+                    "(email, ip_address, attempted_at) "
+                    "VALUES ('expired@example.com', '127.0.0.1', '2000-01-01')"
+                )
+                connection.commit()
+
+            def remaining():
+                with closing(sqlite3.connect(database)) as connection:
+                    return connection.execute(
+                        "SELECT COUNT(*) FROM login_attempts WHERE email = ?",
+                        ("expired@example.com",)
+                    ).fetchone()[0]
+
+            command = [
+                "database_backup.py",
+                "--database", str(database),
+                "--destination", str(backups),
+                "--inspection-photos", str(photos),
+            ]
+
+            with patch.object(sys, "argv", command + ["--retention-preview"]):
+                main()
+
+            self.assertEqual(remaining(), 1)
+
+            with patch(
+                "database_backup.verify_evidence_backup",
+                side_effect=ValueError("Backup verification failed")
+            ):
+                with patch.object(sys, "argv", command + ["--retention"]):
+                    with self.assertRaises(ValueError):
+                        main()
+
+            self.assertEqual(remaining(), 1)
+
+            with patch.object(sys, "argv", command + ["--retention"]):
+                main()
+
+            self.assertEqual(remaining(), 0)
+            self.assertTrue(list(backups.glob("*.zip")))
+
+
+    def test_retention_preserves_unsettled_financial_records(self):
+        from tempfile import TemporaryDirectory
+        from retention_cleanup import cleanup_database
+
+        with self.database_connection() as connection:
+            for payment, deposit in (
+                ("Declared", "Pending"),
+                ("Paid", "Declared"),
+            ):
+                connection.execute(
+                    """
+                    INSERT INTO borrowing_requests (
+                        equipment_id, borrower_id, start_date,
+                        end_date, status, payment_status,
+                        deposit_status, damage_report
+                    )
+                    VALUES (?, ?, '2020-01-01', '2020-01-03',
+                            'Completed', ?, ?, 'Protected evidence')
+                    """,
+                    (self.equipment_id, self.borrower_id, payment, deposit)
+                )
+
+        with TemporaryDirectory() as photos:
+            counts = cleanup_database(
+                campusshare.DATABASE,
+                apply=True,
+                photo_directory=photos,
+                expire_rentals=True,
+            )
+
+        self.assertEqual(counts["expired_rentals"], 0)
+        self.assertEqual(counts["old_rental_details_redacted"], 0)
+
+        with self.database_connection() as connection:
+            self.assertEqual(
+                connection.execute(
+                    "SELECT COUNT(*) FROM borrowing_requests "
+                    "WHERE damage_report = 'Protected evidence'"
+                ).fetchone()[0],
+                2,
+            )
+
     def test_retention_cleanup_previews_without_changing_rows(self):
         from retention_cleanup import cleanup_database
         with self.database_connection() as connection:
@@ -5595,6 +5795,80 @@ class RentalWorkflowTests(unittest.TestCase):
             self.assertEqual(connection.execute(
                 "SELECT COUNT(*) FROM borrowing_requests"
             ).fetchone()[0], 2)
+
+
+    def test_retention_preserves_protected_inspection_photos(self):
+        from pathlib import Path
+        from retention_cleanup import cleanup_database
+
+        folder = Path(self.temp_dir.name) / "retention_photos"
+        folder.mkdir()
+
+        scenarios = (
+            ("expired.jpg", "2023-12-30", "Not Disputed", None),
+            ("recent.jpg", "2026-11-01", "Not Disputed", None),
+            ("disputed.jpg", "2023-12-30", "Pending", None),
+            ("review.jpg", "2023-12-30", "Not Disputed", "2024-01-01"),
+        )
+
+        with self.database_connection() as connection:
+            for filename, end_date, dispute, review in scenarios:
+                request_id = connection.execute(
+                    """
+                    INSERT INTO borrowing_requests
+                    (equipment_id, borrower_id, start_date, end_date,
+                     status, payment_status, deposit_status,
+                     damage_dispute_status, unreturned_review_opened_at)
+                    VALUES (?, ?, ?, ?, 'Completed', 'Paid', 'Refunded', ?, ?)
+                    """,
+                    (self.equipment_id, self.borrower_id,
+                     end_date, end_date, dispute, review)
+                ).lastrowid
+
+                connection.execute(
+                    """
+                    INSERT INTO rental_condition_photos
+                    (borrowing_request_id, uploaded_by, stage, image_path)
+                    VALUES (?, ?, 'pickup', ?)
+                    """,
+                    (request_id, self.borrower_id, filename)
+                )
+
+                (folder / filename).write_bytes(b"temporary test photo")
+
+        now = datetime(2026, 12, 31, tzinfo=timezone.utc)
+
+        preview = cleanup_database(
+            campusshare.DATABASE, now=now, photo_directory=folder
+        )
+
+        self.assertEqual(preview["expired_photo_files"], 1)
+        self.assertEqual(len(list(folder.glob("*.jpg"))), 4)
+
+        result = cleanup_database(
+            campusshare.DATABASE, apply=True,
+            now=now, photo_directory=folder
+        )
+
+        self.assertEqual(result["expired_photo_records"], 1)
+        self.assertEqual(result["expired_photo_files"], 1)
+        self.assertFalse((folder / "expired.jpg").exists())
+
+        for filename in ("recent.jpg", "disputed.jpg", "review.jpg"):
+            self.assertTrue((folder / filename).exists())
+
+        with self.database_connection() as connection:
+            self.assertEqual(connection.execute(
+                "SELECT COUNT(*) FROM rental_condition_photos"
+            ).fetchone()[0], 3)
+
+        self.assertEqual(
+            cleanup_database(
+                campusshare.DATABASE, apply=True,
+                now=now, photo_directory=folder
+            )["expired_photo_files"],
+            0
+        )
 
     def test_unknown_url_uses_styled_not_found_page(self):
         response = self.client.get("/does-not-exist")

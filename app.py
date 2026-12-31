@@ -599,7 +599,7 @@ def init_db():
         connection.execute("""
             CREATE TABLE IF NOT EXISTS ratings (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                borrowing_request_id INTEGER NOT NULL,
+                borrowing_request_id INTEGER,
                 rater_id INTEGER NOT NULL,
                 rated_user_id INTEGER NOT NULL,
 
@@ -641,12 +641,17 @@ def init_db():
             for index in rating_indexes
         )
 
-        if has_single_review_constraint:
+        rating_link_required = any(
+            column[1] == "borrowing_request_id" and column[3]
+            for column in connection.execute("PRAGMA table_info(ratings)")
+        )
+
+        if has_single_review_constraint or rating_link_required:
 
             connection.execute("""
                 CREATE TABLE ratings_new (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    borrowing_request_id INTEGER NOT NULL,
+                    borrowing_request_id INTEGER,
                     rater_id INTEGER NOT NULL,
                     rated_user_id INTEGER NOT NULL,
 

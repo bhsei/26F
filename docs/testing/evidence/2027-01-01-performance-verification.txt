@@ -1,0 +1,30 @@
+CampusShare HTTP Performance Verification
+Date: 2027-01-01
+Requirement: NFR-PERF-01
+
+Environment: Windows 11
+Python: 3.14.5
+Logical CPUs: 8
+Connection: actual HTTP over localhost
+Database: isolated temporary database
+
+Listings: 1000
+Concurrent simulated users: 50
+Total requests: 250
+Successful requests: 250
+Failed requests: 0
+
+Median response: 0.659 seconds
+Overall P95: 1.332 seconds
+Browse P95: 1.402 seconds
+Search P95: 1.288 seconds
+Maximum response: 1.713 seconds
+Requests within two seconds: 100 percent
+
+Team approval: Confirmed on 2027-01-01, as reported by project member.
+Target and local demonstration environment accepted.
+
+Limitation: Internet and production hosting performance not measured.
+
+Status: PASS
+NFR-PERF-01: Done

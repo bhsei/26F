@@ -432,7 +432,7 @@ CampusShare has one account type with a role field. Full detail is in `user-role
 
 | ID | Requirement | Pri | Status | Ver |
 |---|---|---|---|---|
-| NFR-PERF-01 | The system shall return browse and search results within 2 seconds for 95% of requests with 1,000 listings and 50 simultaneous users. *(proposed target, to confirm)* | S | Partial | T |
+| NFR-PERF-01 | The system shall return browse and search results within 2 seconds for 95% of requests with 1,000 listings and 50 simultaneous users. | S | Done | T |
 | NFR-USE-01 | The system shall show validation messages beside the form fields, and prevent selecting past dates in date pickers. | S | Done | T |
 | NFR-USE-02 | The system shall show consistently styled error pages instead of plain text messages. | S | Done | T |
 | NFR-USE-03 | The system shall be usable on screens from 360 px wide. | S | **Done** | D |
@@ -442,7 +442,7 @@ CampusShare has one account type with a role field. Full detail is in `user-role
 | NFR-MNT-02 | The project shall split the application into modules and include automated tests for the request lifecycle and access control. | S | Done | I |
 | NFR-POR-01 | The system shall run on macOS, Windows, and Linux with Python 3. | S | Done | D |
 
-*NFR-PERF-01 note:* the benchmark `performance_test.py` uses an in-process test client. The developer measured p95 of about 0.88 seconds on Windows. The reviewer's run on Linux measured p95 of 1.37 seconds, which is within the target. This is not a real-network or production-host measurement, so the status is Partial: the target is met in the in-process benchmark only, and no deployment measurement exists. Whether the target itself is right is open (section 6.2, question 14).
+*NFR-PERF-01 note:* The team approved the two-second P95 target and local Windows demonstration environment. Actual HTTP testing with 1,000 listings and 50 concurrent simulated users completed 250 requests successfully. Overall P95 was 1.332 seconds, and all requests completed within two seconds. The automated benchmark uses an isolated database. Internet and production hosting performance were not measured.
 
 *NFR-USE-03 note (v0.5.0, resolves SRS-12):* TC-17 checked Dashboard, Browse Equipment, and Equipment Details at 360 Ã— 800 CSS px with no sideways scrolling; iPhone screenshots supplement the result. Other pages are not covered (OBS-04). Status promoted to Done for the three pages tested.
 
@@ -955,7 +955,7 @@ This table links every requirement to the evidence recorded for it. The historic
 | SEC-14 | T | Done | `test_exception_and_access_logs_do_not_expose_tokens`, `test_password_reset_email_failure_is_logged_without_account_disclosure` |
 | SEC-15 | I | Done | TC-13; no `|safe`; `render_template_string` in `/qr-payment/demo-preview` with context variables, still auto-escaped (SRS-10 corrected) |
 | SEC-16 | T | Done | `test_security_relevant_actions_are_logged_without_credentials` |
-| NFR-PERF-01 | T | Partial | `performance_test.py` (in-process benchmark only); historical Windows 0.88 s / Linux 1.37 s p95 |
+| NFR-PERF-01 | T | Done | `http_performance_test.py`; 1,000 listings, 50 concurrent users, 250 successful requests, zero failures, P95 1.332 seconds; team-approved target and demonstration environment. Evidence: `2027-01-01-performance-verification.txt`. |
 | NFR-USE-01 | T | Done | `test_date_pickers_block_past_dates_and_follow_availability` |
 | NFR-USE-02 | T | Done | `test_unknown_url_uses_styled_not_found_page`, `test_past_rental_date_is_rejected_with_styled_error`; styled error evidence |
 | NFR-USE-03 | D | **Done** | TC-17 (three pages at 360 px); iPhone screenshots; other pages OBS-04 |
@@ -1105,7 +1105,7 @@ The decisions below are settled by the implementation, by the team's review of v
 | 11 | Are the proposed data retention periods in section 3.6 acceptable? | Fixes FR-DAT-01 and FR-DAT-02; team approval confirmed on 2027-01-01 |
 | 12 | Should CampusShare continue charging hourly rentals by rounding up to the next full hour, or should the team introduce per-minute pricing? | FR-REQ-05 and TC-20; the current system uses whole-hour billing |
 | 13 | Confirmed: the demonstration requires Chrome, Edge, Firefox, and desktop Safari. | FR-EXT-01 and TC-30 |
-| 14 | Is the performance target (2 seconds for 95% of requests, 1,000 listings, 50 users) the right target? | NFR-PERF-01 was marked *proposed* in v0.3 |
+| 14 | Is the performance target (2 seconds for 95% of requests, 1,000 listings, 50 users) the right target? | NFR-PERF-01 was marked *proposed* in v0.3; team approval confirmed on 2027-01-01 |
 
 Question 4 is not used (section 3.7). Questions 2 and 3 were settled and moved to section 6.1.
 

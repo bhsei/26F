@@ -120,6 +120,108 @@ class RentalWorkflowTests(unittest.TestCase):
                 """,
                 (request_id,),
             ).fetchone()
+
+    def test_additional_rental_actions_enforce_user_roles(self):
+        from flask import url_for
+        from campusshare_routes import china_now
+
+        today = china_now().date()
+        meetup = (china_now() - timedelta(minutes=10)).isoformat(timespec="minutes")
+
+        with self.database_connection() as connection:
+            outsider_id = connection.execute(
+                """
+                INSERT INTO users
+                (name, email, student_id, password, email_verified)
+                VALUES ('Other Student', 'security-outsider@test.example',
+                        'security-outsider-1', 'unused', 1)
+                """
+            ).lastrowid
+
+        scenarios = (
+            ("complete_request", "Approved", self.owner_id,
+             self.borrower_id, {}, {}),
+
+            ("verify_equipment_inspection", "Pending", self.borrower_id,
+             None, {"meetup_status": "Confirmed", "meetup_at": meetup}, {}),
+
+            ("reject_equipment_inspection", "Pending", self.borrower_id,
+             None, {"meetup_status": "Confirmed", "meetup_at": meetup, "payment_status": "Unpaid", "deposit_status": "Pending"},
+             {"inspection_rejection_reason": "Equipment condition is unacceptable."}),
+
+            ("rate_owner", "Completed", self.borrower_id,
+             None, {}, {"rating": "5", "comment": "Good experience"}),
+
+            ("submit_unreturned_evidence", "Completed", self.borrower_id,
+             None, {
+                 "unreturned_review_deadline":
+                     (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
+             }, {"evidence": "Equipment was physically returned."}),
+
+            ("report_loss_refund", "Lost", self.owner_id,
+             self.borrower_id, {
+                 "unreturned_decision": "Lost",
+                 "unreturned_refund_amount": 10
+             }, {}),
+
+            ("refund_deposit", "Completed", self.owner_id,
+             self.borrower_id, {"damage_status": "Good Condition"}, {}),
+        )
+
+        for endpoint, status, allowed, wrong, extra, data in scenarios:
+            with self.subTest(endpoint=endpoint):
+                values = {
+                    "equipment_id": self.equipment_id,
+                    "borrower_id": self.borrower_id,
+                    "start_date": (today - timedelta(days=1)).isoformat(),
+                    "end_date": (today + timedelta(days=1)).isoformat(),
+                    "status": status,
+                    "payment_status": "Paid",
+                    "deposit_status": "Held",
+                    "awaiting_handover": 0,
+                }
+
+                values.update(extra)
+
+                with self.database_connection() as connection:
+                    columns = ", ".join(values)
+                    marks = ", ".join("?" for _ in values)
+
+                    request_id = connection.execute(
+                        f"INSERT INTO borrowing_requests ({columns}) VALUES ({marks})",
+                        tuple(values.values())
+                    ).lastrowid
+
+                    before = connection.execute(
+                        "SELECT * FROM borrowing_requests WHERE id=?",
+                        (request_id,)
+                    ).fetchone()
+
+                with campusshare.app.test_request_context():
+                    url = url_for(endpoint, request_id=request_id)
+
+                denied_users = [outsider_id]
+                if wrong is not None:
+                    denied_users.append(wrong)
+
+                for user_id in denied_users:
+                    self.sign_in_as(user_id)
+                    response = self.client.post(url, data=data)
+
+                    self.assertIn(response.status_code, (403, 404, 409))
+
+                    with self.database_connection() as connection:
+                        after = connection.execute(
+                            "SELECT * FROM borrowing_requests WHERE id=?",
+                            (request_id,)
+                        ).fetchone()
+
+                    self.assertEqual(before, after)
+
+                self.sign_in_as(allowed)
+                response = self.client.post(url, data=data)
+                self.assertEqual(response.status_code, 302)
+
     def test_financial_actions_enforce_user_roles(self):
         from flask import url_for
 
@@ -728,6 +830,20 @@ class RentalWorkflowTests(unittest.TestCase):
         self.assertEqual(campusshare.app.test_client().get(payment_url).status_code, 302)
         self.sign_in_as(self.owner_id)
         self.assertEqual(self.client.post(payment_url).status_code, 403)
+
+        with self.database_connection() as connection:
+            outsider_id = connection.execute(
+                """
+                INSERT INTO users
+                (name, email, student_id, password, email_verified)
+                VALUES ('Other Student', 'qr-outsider@test.example',
+                        'qr-outsider-1', 'unused', 1)
+                """
+            ).lastrowid
+
+        self.sign_in_as(outsider_id)
+        self.assertEqual(self.client.post(payment_url).status_code, 403)
+        self.assertEqual(self.get_request(request_id)[1], "Unpaid")
         self.sign_in_as(self.borrower_id)
         self.assertEqual(self.client.get(payment_url).status_code, 200)
         self.assertEqual(self.get_request(request_id)[1], "Unpaid")
@@ -780,6 +896,21 @@ class RentalWorkflowTests(unittest.TestCase):
         )
         self.assertEqual(response.status_code, 302)
 
+
+        for user_id in (self.owner_id, outsider_id):
+            self.sign_in_as(user_id)
+            self.assertIn(
+                self.client.post(f"/rentals/{request_id}/report-deposit").status_code,
+                (403, 404, 409)
+            )
+
+        with self.database_connection() as connection:
+            self.assertEqual(connection.execute(
+                "SELECT deposit_status FROM borrowing_requests WHERE id=?",
+                (request_id,)
+            ).fetchone()[0], "Pending")
+
+        self.sign_in_as(self.borrower_id)
         self.assertEqual(self.client.post(f"/rentals/{request_id}/report-deposit").status_code, 302)
         self.sign_in_as(self.owner_id)
         response = self.client.post(f"/confirm-deposit/{request_id}")
@@ -3977,6 +4108,31 @@ class RentalWorkflowTests(unittest.TestCase):
                 """,
                 (request_id,),
             )
+
+        with self.database_connection() as connection:
+            outsider_id = connection.execute(
+                """
+                INSERT INTO users
+                (name, email, student_id, password, email_verified)
+                VALUES ('Other Student', 'settlement-outsider@test.example',
+                        'settlement-outsider-1', 'unused', 1)
+                """
+            ).lastrowid
+
+        for user_id in (self.borrower_id, outsider_id):
+            self.sign_in_as(user_id)
+            self.assertIn(
+                self.client.post(f"/settle-damage/{request_id}").status_code,
+                (403, 404, 409)
+            )
+
+        with self.database_connection() as connection:
+            self.assertEqual(connection.execute(
+                "SELECT deposit_status FROM borrowing_requests WHERE id=?",
+                (request_id,)
+            ).fetchone()[0], "Held")
+
+        self.sign_in_as(self.owner_id)
         response = self.client.post(f"/settle-damage/{request_id}")
         self.assertEqual(response.status_code, 302)
 

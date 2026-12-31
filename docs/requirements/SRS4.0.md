@@ -398,8 +398,8 @@ CampusShare has one account type with a role field. Full detail is in `user-role
 | SEC-05 | The system shall protect every state-changing request against cross-site request forgery. | M | Done | T |
 | SEC-06 | The system shall end sessions after 30 minutes of inactivity and shall set the cookie flags HttpOnly and SameSite, and Secure when served over HTTPS. | M | Done | T |
 | SEC-07 | The system shall block further login attempts when 5 failed attempts for the same account fall within a rolling 15-minute window. The block ends when the oldest counted failure is more than 15 minutes old. A refused (locked) attempt is not counted. | M | Done | T |
-| SEC-08 | The system shall check on the server that the acting user owns the listing or request, and that the request is in a valid state, before any owner-only or borrower-only action. | M | Partial | T |
-| SEC-09 | The system shall validate all input on the server (types, ranges, dates, lengths) and respond with a clear, styled error page instead of failing. | M | Partial | T |
+| SEC-08 | The system shall check on the server that the acting user owns the listing or request, and that the request is in a valid state, before any owner-only or borrower-only action. | M | Done | T |
+| SEC-09 | The system shall validate all input on the server (types, ranges, dates, lengths) and respond with a clear, styled error page instead of failing. | M | Done | T |
 | SEC-10 | The system shall use parameterized database queries for all data access. | M | Done | I |
 | SEC-11 | The system shall make password-reset links single-use and shall not reveal whether an email is registered. | M | Done | T |
 | SEC-12 | The system shall bind the development server to the local machine only, and shall be served over HTTPS in deployment. | M | Done | I |
@@ -410,7 +410,7 @@ CampusShare has one account type with a role field. Full detail is in `user-role
 
 *SEC-07 note (v0.5.0, resolves SRS-14):* the implementation stores each failed attempt with its own time and counts that account's failures newer than 15 minutes before checking the password; it refuses sign-in when there are 5 or more. The block therefore ends when the **first** of the five counted failures is older than 15 minutes â€” a rolling window from the first counted failure, not a fixed 15 minutes from the 6th attempt. Example: failures at 10:00â€“10:04 and a 6th attempt at 10:05 give a block until about 10:15 (about 10 minutes after the 6th attempt). The v0.4.1 wording ("block further login attempts for 15 minutes after 5 failed attempts") was ambiguous; the wording above is the implemented behaviour and matches TC-12 and `test_login_throttles_repeated_failures_and_clears_after_success` (which stores all five failures at the same time and therefore does not distinguish the two models). Count is per email address; the IP address is stored but not used. Observation OBS-02.
 
-*SEC-08 note:* Ownership, state checks and administrator-only dispute resolution have automated coverage. The requirement remains Partial pending verification of all owner-only and borrower-only actions.
+*SEC-08 note:* Server-side ownership, rental-state restrictions, unrelated-user access, financial permissions, inspection actions and administrator-only dispute resolution were reviewed and verified through automated tests on 2026-12-31.
 
 *SEC-11 delivery dependency:* Track real-inbox delivery separately under FR-EXT-03.
 
@@ -420,7 +420,7 @@ CampusShare has one account type with a role field. Full detail is in `user-role
 
 *SEC-01 note:* the logic is tested (TC-02). The student ID is recorded as a unique identifier but is not checked against any source, so the current release verifies only the university email (section 6.1). The 24-hour validity was shown in the account flow (section 4.3) but not stated here in v0.3.
 
-*SEC-09 note:* many validations are tested (dates, amounts, files, passwords), but completeness for every field has not been demonstrated.
+*SEC-09 note:* Server-side input validation was reviewed and tested for registration, login, passwords, dates, amounts, listing fields, search, pagination, files and notification preferences. Boundary and invalid-input tests passed on 2026-12-31. Testing does not constitute exhaustive security certification.
 
 *SEC-11 note:* The reset response is the same for known and unknown emails. A successful reset invalidates the link. Both behaviors are covered by automated tests.
 
@@ -946,8 +946,8 @@ This table links every requirement to the evidence recorded for it. The historic
 | SEC-05 | T | Done | TC-11; `test_short_password_and_missing_csrf_token_are_rejected`, `test_logout_requires_csrf_and_does_not_mutate_on_get` |
 | SEC-06 | T | Done | `test_login_session_timeout_and_cookie_security_attributes` |
 | SEC-07 | T | Done | TC-12; `test_login_throttles_repeated_failures_and_clears_after_success`; rolling-window semantics (OBS-02, SRS-14) |
-| SEC-08 | T | Partial | TC-10; `test_only_listing_owner_can_open_edit_save_or_delete`, `test_non_owner_cannot_reject_paid_pending_request`, `test_handover_roles_and_replay_are_enforced`, `test_only_borrower_can_pay_completed_late_fee`; Dispute tests verify that neither owner nor borrower can resolve a submitted dispute. |
-| SEC-09 | T | Partial | AT-04; `test_browse_rejects_page_numbers_outside_sqlite_range`, `test_invalid_listing_amount_returns_styled_validation_error`, `test_listing_forms_reject_unknown_sharing_type` |
+| SEC-08 | T | Done | TC-10; `test_only_listing_owner_can_open_edit_save_or_delete`, `test_non_owner_cannot_reject_paid_pending_request`, `test_handover_roles_and_replay_are_enforced`, `test_only_borrower_can_pay_completed_late_fee`; Dispute tests verify that neither owner nor borrower can resolve a submitted dispute; `test_additional_rental_actions_enforce_user_roles`, `test_financial_actions_enforce_user_roles`, `test_unrelated_user_cannot_manage_pending_rental`; `2026-12-31-security-verification.txt`. |
+| SEC-09 | T | Done | AT-04; `test_browse_rejects_page_numbers_outside_sqlite_range`, `test_invalid_listing_amount_returns_styled_validation_error`, `test_listing_forms_reject_unknown_sharing_type`; `test_server_rejects_invalid_input`, `test_final_validation_boundaries`, `test_listing_text_length_limits`; `2026-12-31-security-verification.txt`. |
 | SEC-10 | I | Done | No `execute(f"...")` calls found; queries use `?` parameters |
 | SEC-11 | T | Done | TC-16; `test_password_reset_link_can_only_be_used_once`, `test_forgot_password_handles_unknown_and_registered_emails` |
 | SEC-12 | I | Done | `app.py` binds to `127.0.0.1`; `test_production_redirects_http_to_https_and_adds_hsts`; ngrok HTTPS demo in screenshots |

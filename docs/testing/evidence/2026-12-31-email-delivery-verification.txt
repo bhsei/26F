@@ -1,0 +1,21 @@
+CampusShare Live Email Verification
+Date: 2026-12-31
+Requirements: FR-AUTH-07, FR-NTF-05
+
+Verification resend: Passed.
+Resent email received and account successfully activated.
+
+Notification preference:
+Database confirmed email_verified=1 and notification_emails_enabled=1.
+
+Automated notification tests:
+4 passed, 116 deselected in 3.20 seconds.
+
+Live notification delivery:
+Existing create_notification function used.
+Email received in Beihang University inbox at 11:40:44.
+Subject: CampusShare notification.
+Result: Passed.
+
+No application code changes required.
+Password reset delivery was not tested in this session.

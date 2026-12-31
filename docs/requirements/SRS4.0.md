@@ -1,4 +1,4 @@
-﻿# CampusShare: Software Requirements Specification (SRS)
+# CampusShare: Software Requirements Specification (SRS)
 
 | | |
 |---|---|
@@ -180,13 +180,13 @@ CampusShare has one account type with a role field. Full detail is in `user-role
 | FR-EXT-01 | The system shall provide a browser-based user interface for all functions, supported in the current versions of Chrome, Edge, Firefox, and Safari. (desktop Safari required; see section 6.2, question 13) | M | To verify | D |
 | FR-EXT-03 | Send account verification, password reset, and opt-in notification emails. If delivery fails, keep the unverified account and show a signup warning, preserve the generic password-reset response for privacy, and keep the in-app notification with a delivery warning. | M | Done | T |
 | FR-EXT-04 | The system shall keep persistent data in one SQLite database file. If the database cannot be opened or written, the system shall show a styled error page and make no partial change. *(error behavior proposed, to confirm)* | M | Done | T |
-| FR-EXT-05 | The system shall store uploaded photos on local disk. If a stored photo is missing, the system shall show the page without it instead of failing. *(proposed, to confirm)* | S | Partial | T |
+| FR-EXT-05 | The system shall store uploaded photos on local disk. If a stored photo is missing, the system shall show the page without it instead of failing. *(proposed, to confirm)* | S | Done | T |
 | FR-EXT-06 | The system shall run return reminders and database backups through scripts started by the operating-system scheduler. The system shall work normally when the scheduler is not set up; reminders and backups then do not run. | S | Partial | I |
 | FR-EXT-07 | The system shall provide simulated payment through a QR-code link served by the application. The signed-in borrower reports payment before the link expires after 10 minutes. The payment remains **Declared** until the owner confirms receipt, then becomes **Paid**. No money moves. | M | Done | T |
 
 *FR-EXT-02 note:* withdrawn in v0.4 and moved to the constraints in section 2.5 (section 3.7).
 
-*FR-EXT-06 note:* Windows scheduled tasks were verified on 2026-12-28. The daily backup task and 15-minute reminder task both reported execution result 0 and zero missed runs. macOS and Linux still require manual scheduler configuration. Actual reminder delivery with an eligible rental remains to be demonstrated.
+*FR-EXT-06 note:* Windows scheduled tasks were verified on 2026-12-28. The daily backup task and 15-minute reminder task both reported execution result 0 and zero missed runs. macOS and Linux still require manual scheduler configuration. Live return and overdue reminder delivery verified on 2026-12-31.
 
 *FR-EXT-03 note:* Automated tests mock the SMTP client. Registration reports delivery failure, password reset keeps the same response for known and unknown addresses, and an in-app notification is kept if its email fails. Confirm the proposed failure behavior before treating it as a shared rule for all email flows.
 
@@ -202,11 +202,11 @@ CampusShare has one account type with a role field. Full detail is in `user-role
 | FR-AUTH-04 | The system shall let a user with a verified, non-suspended account log in with email and password, ignoring letter case in the email. | M | Done | T |
 | FR-AUTH-05 | The system shall end the user's session on logout, and logout shall require a form submission protected against forgery. | M | Done | T |
 | FR-AUTH-06 | The system shall let a user reset a forgotten password using a link sent to the registered email, valid for 30 minutes and usable once. | M | Done | T |
-| FR-AUTH-07 | The system shall let a user request a new verification email, limited to three requests per email or source IP address per hour. | S | Partial | T |
+| FR-AUTH-07 | The system shall let a user request a new verification email, limited to three requests per email or source IP address per hour. | S | Done | T |
 
 *FR-AUTH-06 delivery check:* CampusShare delivered a reset link to a Beihang inbox in the local demo on 2026-12-09.
 
-*FR-AUTH-07 note:* Automated tests cover resend throttling and the generic response. Status remains Partial until a resent link arrives in a real inbox and activates the account.
+*FR-AUTH-07 note:* Automated rate-limiting tests passed. Live resend delivery to a Beihang University inbox and successful account activation were manually verified on 2026-12-31.
 
 *FR-AUTH-06 note:* The link expires after 30 minutes. A successful reset invalidates it. Automated tests cover expiration and single use. The local demo confirmed delivery to a real inbox.
 
@@ -345,16 +345,16 @@ CampusShare has one account type with a role field. Full detail is in `user-role
 | FR-NTF-01 | The system shall create a notification for the relevant user when a request is received, approved, or rejected, and when a rental is paid, returned, assessed for damage, disputed, or overdue. | M | Done | T |
 | FR-NTF-02 | The system shall create a notification when a user receives a new message. | M | Done | T |
 | FR-NTF-03 | The system shall let a user mark their own notifications as read. | M | Done | T |
-| FR-NTF-04 | The system shall remind a borrower 24 hours before the end date and when a rental becomes overdue. | S | Partial | T |
-| FR-NTF-05 | The system shall offer email delivery of notifications, off by default and sent only to verified addresses. | C | Partial | D |
+| FR-NTF-04 | The system shall remind a borrower 24 hours before the end date and when a rental becomes overdue. | S | Done | T |
+| FR-NTF-05 | The system shall offer email delivery of notifications, off by default and sent only to verified addresses. | C | Done | D |
 | FR-NTF-06 | The system shall show the number of unread private messages as a badge, and remove it when the messages are read. | S | Done | T |
 | FR-NTF-07 | The system shall show the number of unread notifications as a badge. | S | Done | T |
 
 *FR-NTF-01 team comment:* Need to work on the Overdue, dispute, and damage notifications.
 
-*FR-NTF-05 note:* the same SMTP limitation as FR-EXT-03.
+*FR-NTF-05 note:* Automated tests and live email delivery to a verified, opted-in Beihang account passed on 2026-12-31.
 
-*FR-NTF-04 note:* automated reminder tests passed on 2026-12-28, and the Windows reminder scheduler was verified. The requirement remains Partial until actual reminder delivery with an eligible rental is demonstrated.
+*FR-NTF-04 note:* Automated and live Windows scheduler verification passed on 2026-12-31. Daily rentals receive day-before reminders; hourly rentals use a 24-hour window. Overdue reminders are generated by the scheduler and request-time checks, with duplicate prevention.
 
 *FR-NTF-06 note:* the badge appears on the dashboard page (`dashboard.html`). Other pages were not checked.
 
@@ -862,8 +862,8 @@ This table links every requirement to the evidence recorded for it. The historic
 | FR-EXT-01 | D | To verify | TC-30 (team-reported); desktop Safari evidenced; browser versions not recorded |
 | FR-EXT-03 | T | Done | TC-31; TC-02 verification-email evidence; SMTP mocked (AUT-05) |
 | FR-EXT-04 | T | Done | `test_database_open_failure_shows_styled_error_for_signed_in_user`, `test_failed_listing_insert_rolls_back_database_changes` |
-| FR-EXT-05 | T | Partial | `test_missing_listing_photo_leaves_browse_and_item_detail_usable`; Listing photo fallback verified; other photo contexts remain to verify. |
-| FR-EXT-06 | I | Partial | Windows scheduled backup and reminder tasks: execution result 0, missed runs 0; `2026-12-28-scheduler-verification.txt`. Live reminder delivery with an eligible rental remains unverified; Startup test confirms routes register without importing backup or reminder scripts. |
+| FR-EXT-05 | T | Done | `test_missing_listing_photo_leaves_browse_and_item_detail_usable`; `test_administrator_can_resolve_open_damage_dispute`; Missing listing and inspection photo handling verified across borrower, owner and administrator pages. Evidence: `2026-12-31-photo-verification.txt`; commit `e718a23`. |
+| FR-EXT-06 | I | Partial | Windows scheduled backup and reminder tasks: execution result 0, missed runs 0; `2026-12-28-scheduler-verification.txt`. Live return and overdue reminder delivery verified on 2026-12-31; Startup test confirms routes register without importing backup or reminder scripts. |
 | FR-EXT-07 | T | Done | TC-32, AT-01; `test_borrower_request_approval_and_demo_payment`; QR page evidence |
 | FR-AUTH-01 | T | Done | Automated tests (registration and email verification) |
 | FR-AUTH-02 | T | Done | TC-01; automated tests |
@@ -871,7 +871,7 @@ This table links every requirement to the evidence recorded for it. The historic
 | FR-AUTH-04 | T | Done | `test_login_throttles_repeated_failures_and_clears_after_success` |
 | FR-AUTH-05 | T | Done | `test_logout_requires_csrf_and_does_not_mutate_on_get` |
 | FR-AUTH-06 | T | Done | TC-16, TC-31; `test_expired_password_reset_link_is_rejected`, `test_password_reset_link_can_only_be_used_once` |
-| FR-AUTH-07 | T | Partial | `test_verification_resends_are_limited_per_email_and_ip`, `test_verification_resends_limited_across_different_ips`, `test_resend_verification_response_does_not_disclose_account_status` |
+| FR-AUTH-07 | T | Done | `test_verification_resends_are_limited_per_email_and_ip`, `test_verification_resends_limited_across_different_ips`, `test_resend_verification_response_does_not_disclose_account_status`; Live resend delivery and account activation verified on 2026-12-31; commit b2ef097. |
 | FR-LST-01 | T | Done | `test_listing_pricing_unit_persists_and_displays`; no listing-creation acceptance test |
 | FR-LST-02 | T | Done | `test_hourly_listing_rejects_invalid_or_reversed_time_window` |
 | FR-LST-03 | T | Done | TC-03; `test_new_listing_rejects_past_availability_start_date`, `test_edit_listing_rejects_past_availability_start_date` |
@@ -924,8 +924,8 @@ This table links every requirement to the evidence recorded for it. The historic
 | FR-NTF-01 | T | Done | TC-26, AT-10, AT-11; `test_borrower_request_approval_and_demo_payment`, `test_owner_can_reject_pending_request`, `test_owner_can_record_and_settle_damage_within_deposit`; notification evidence |
 | FR-NTF-02 | T | Done | **No test case** â€” see Â§5.5 uncovered list |
 | FR-NTF-03 | T | Done | `test_user_can_mark_only_their_own_notifications_as_read` |
-| FR-NTF-04 | T | Partial | `test_return_reminder_is_created_once_for_rental_due_tomorrow`, `test_scheduled_return_reminder_uses_campus_date`, `test_hourly_return_reminder_waits_until_24_hours_before_end`; 3 tests and 5 subtests passed; `2026-12-28-return-reminder-verification.txt`. Live delivery remains to be demonstrated; Daily rentals use a day-before reminder; hourly rentals use a 24-hour window. |
-| FR-NTF-05 | D | Partial | TC-31 (opt-in step); `test_notification_email_is_opt_in_and_sent_to_recipient` |
+| FR-NTF-04 | T | Done | `test_return_reminder_is_created_once_for_rental_due_tomorrow`, `test_scheduled_return_reminder_uses_campus_date`, `test_hourly_return_reminder_waits_until_24_hours_before_end`; 3 tests and 5 subtests passed; `2026-12-28-return-reminder-verification.txt`. Live return and overdue reminder delivery verified on 2026-12-31; Daily rentals use a day-before reminder; hourly rentals use a 24-hour window.; `test_scheduled_overdue_reminder_is_created_once`; `2026-12-31-reminder-verification.txt`. |
+| FR-NTF-05 | D | Done | TC-31 (opt-in step); `test_notification_email_is_opt_in_and_sent_to_recipient`; Real Beihang email delivery verified on 2026-12-31. |
 | FR-NTF-06 | T | Done | TC-14, TC-15; badge evidence |
 | FR-NTF-07 | T | Done | Notifications badge evidence (count accuracy not checked) |
 | FR-ADM-01 | T | Done | `test_configured_admin_email_promotes_existing_account`, `test_allowlisted_registration_receives_admin_role`, `test_removing_allowlist_entry_does_not_revoke_stored_admin_role` |
@@ -1001,6 +1001,9 @@ A testing package dated 2026-12-15 verifies this SRS against the application. Fu
 **Current administrator verification update (2026-12-23):** `python -m pytest tests/test_app.py -q --tb=short` returned **111 passed, 55 subtests passed** in the team integration branch. This result covers test_app.py, not the entire multi-file suite. The verification counts above describe the historical 2026-12-15 package and have not been recalculated.
 
 **Final regression verification (2026-12-30):** The clean automated test suite returned **123 passed, 55 subtests passed and 0 failures** in 72.74 seconds. The two improved security and startup tests were retested after formatting cleanup: 2 passed and 3 subtests passed. Duplicate backup tests were excluded. Evidence is recorded in `docs/testing/evidence/2026-12-30-final-regression.txt`. Test improvements are recorded in commit `870613c`. Historical requirement coverage counts below are retained and have not been recalculated.
+
+**Follow-up photo verification (2026-12-31):** FR-EXT-05 passed automated verification. Targeted testing recorded 11 passed and 9 subtests passed. Full regression recorded 129 passed, 103 subtests passed and 0 failures in 126.09 seconds. Evidence: `docs/testing/evidence/2026-12-31-photo-verification.txt`. Implementation commit: `e718a23`. Listing-photo backup remains a separate limitation under NFR-REL-02.
+
 
 #### 5.5.3 Requirement coverage (107 active IDs)
 
@@ -1129,7 +1132,7 @@ The first review (v0.1, 2026-10-17 and 2026-10-18) found these gaps in `main`. T
 | G-07 | No time of day, so hourly borrowing was impossible | Resolved | FR-LST-08 |
 | G-08 | Damage button failed; no countdown or overdue state | Resolved | FR-PAY-05, FR-REQ-10, FR-PAY-09 |
 | G-09 | No notification when a request arrived or changed | Resolved | FR-NTF-01 |
-| G-10 | No live cost calculator and no reminders | Cost estimate resolved; reminders Partial (need a scheduler) | FR-REQ-06, FR-NTF-04 |
+| G-10 | No live cost calculator and no reminders | Cost estimate resolved; reminders verified on Windows (2026-12-31) | FR-REQ-06, FR-NTF-04 |
 | G-11 | No in-app payment; Paid was only a label | Partly resolved: simulated QR payment; no real money | FR-PAY-01, FR-PAY-10 |
 | G-12 | Secret key written in the source | Resolved: startup requires `FLASK_SECRET_KEY` | SEC-04 |
 | G-13 | No CSRF protection | Resolved | SEC-05 |
@@ -1148,7 +1151,7 @@ The first review (v0.1, 2026-10-17 and 2026-10-18) found these gaps in `main`. T
 | ID | Observation | Requirement | State |
 |---|---|---|---|
 | G-23 | Password-reset links are not invalidated after use | SEC-11, FR-AUTH-06 | Resolved on main. Real-inbox delivery remains pending under FR-EXT-03. |
-| G-24 | Email delivery through a real SMTP account has not been verified | FR-EXT-03, FR-NTF-05 | Not resolved; needs SMTP access |
+| G-24 | Email delivery through a real SMTP account has not been verified | FR-EXT-03, FR-NTF-05 | Real SMTP delivery verified for registration, verification resend and opted-in notifications on 2026-12-31 |
 | G-25 | Return reminders and database backups need a scheduler; scripts exist for Windows only | FR-NTF-04, NFR-REL-02, FR-EXT-06 | Windows scheduler execution verified on 2026-12-28; macOS and Linux still need manual scheduling |
 | G-26 | Uploaded photos are stored on local disk and are not backed up | FR-LST-07, NFR-REL-02, FR-EXT-05 | Condition-photo backup verified; listing-photo backup remains excluded and unverified (v0.5.1) |
 | G-27 | The unread message badge appears only on the dashboard page | FR-NTF-06 | Resolved |

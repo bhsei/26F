@@ -228,7 +228,7 @@ CampusShare has one account type with a role field. Full detail is in `user-role
 
 *FR-LST-06 note:* a listing shows Booked as soon as it has one approved request, even if other dates are free (see section 6). **Expired** is shown when the availability end date has passed (`date('now', '+8 hours')`, CST). This status was implemented and visible in testing but was not specified in v0.4.1 (SRS-08; resolved in v0.5.0).
 
-*FR-LST-07 note:* photos are stored on local disk, excluded from Git. The database backup does not include listing photos, but the evidence backup now includes condition photos (see NFR-REL-02 and SRS-13).
+*FR-LST-07 note:* Uploaded photos remain excluded from Git. The evidence backup now includes both referenced listing and inspection photos.
 
 #### 3.2.3 Browse and search
 
@@ -437,7 +437,7 @@ CampusShare has one account type with a role field. Full detail is in `user-role
 | NFR-USE-02 | The system shall show consistently styled error pages instead of plain text messages. | S | Done | T |
 | NFR-USE-03 | The system shall be usable on screens from 360 px wide. | S | **Done** | D |
 | NFR-REL-01 | The system shall enforce database referential integrity so that no record refers to a deleted record. | M | Done | T |
-| NFR-REL-02 | The system shall back up the database at least once a day. The evidence backup shall include the condition photos referenced by rentals; listing photos are not part of the backup in the current release (known limitation, G-26). | S | Partial | I |
+| NFR-REL-02 | The system shall back up the database at least once a day. The evidence backup shall include referenced rental inspection photos and uploaded listing photos. | S | Done | I |
 | NFR-MNT-01 | The project shall provide a `requirements.txt` listing all dependencies. | M | Done | I |
 | NFR-MNT-02 | The project shall split the application into modules and include automated tests for the request lifecycle and access control. | S | Done | I |
 | NFR-POR-01 | The system shall run on macOS, Windows, and Linux with Python 3. | S | Done | D |
@@ -446,7 +446,7 @@ CampusShare has one account type with a role field. Full detail is in `user-role
 
 *NFR-USE-03 note (v0.5.0, resolves SRS-12):* TC-17 checked Dashboard, Browse Equipment, and Equipment Details at 360 Ã— 800 CSS px with no sideways scrolling; iPhone screenshots supplement the result. Other pages are not covered (OBS-04). Status promoted to Done for the three pages tested.
 
-*NFR-REL-02 note (updated v0.5.1):* `database_backup.py` makes consistent copies and a Windows scheduler installer exists; `test_backup_is_a_valid_copy_of_the_source_database` covers the copy. On macOS and Linux the team must schedule it. The evidence backup (`test_evidence_backup_includes_only_referenced_photos`) includes referenced condition photos. On 2026-12-28, a scheduled backup was created, its ZIP extracted, and the restored database passed `PRAGMA integrity_check`. Listing photos remain excluded. The current project database contained no equipment records and the uploads folder was absent, so listing-photo backup could not be tested.
+*NFR-REL-02 note (updated 2026-12-31):* Backup coverage expanded to include referenced listing photos and inspection photos. Both photo types were restored and compared using controlled test images. The latest scheduled database archive passed ZIP and SQLite integrity checks. Windows scheduling requires an active user session; macOS and Linux require manual scheduling.
 
 *NFR-MNT-02 note:* the latest repository commit `18df083` contains **118** test methods in 5 test files (`tests/test_app.py` 108, `tests/test_email_utils.py` 4, `tests/test_hourly_overdue.py` 3, `tests/test_database_backup.py` 2, `tests/test_app_startup.py` 1). Historical runs: 76 (Oct 2026), 95 and 96 (Nov 2026). `campusshare_routes.py` is about 5,874 lines (G-28 still open). The application is split into `app.py`, `campusshare_routes.py`, and `database.py`, but most routes remain in one large module.
 
@@ -960,7 +960,7 @@ This table links every requirement to the evidence recorded for it. The historic
 | NFR-USE-02 | T | Done | `test_unknown_url_uses_styled_not_found_page`, `test_past_rental_date_is_rejected_with_styled_error`; styled error evidence |
 | NFR-USE-03 | D | **Done** | TC-17 (three pages at 360 px); iPhone screenshots; other pages OBS-04 |
 | NFR-REL-01 | T | Done | `test_sqlite_foreign_keys_are_enabled_on_application_connections`, `test_sqlite_foreign_keys_prevent_deleting_referenced_records`, `test_database_initialization_rejects_existing_orphan_records` |
-| NFR-REL-02 | I | Partial | `test_backup_is_a_valid_copy_of_the_source_database`, `test_evidence_backup_includes_only_referenced_photos`; daily Windows scheduler verified; restored ZIP database passed `PRAGMA integrity_check`; `2026-12-28-scheduler-verification.txt` and `2026-12-28-database-restoration-verification.txt`. Listing photos remain excluded; Scheduled execution and restoration verified; unattended daily operation and live photo restoration still require confirmation. |
+| NFR-REL-02 | I | Done | Daily Windows scheduler verified; database and referenced-photo restoration tests passed; `2026-12-31-backup-verification.txt`. Missing photos preserve a database-only backup and report the evidence backup failure. |
 | NFR-MNT-01 | I | Done | `requirements.txt` lists Flask 3.1.3, Flask-WTF 1.2.2, qrcode[pil] 8.2 |
 | NFR-MNT-02 | I | Done | 118 test methods in 5 test files; `campusshare_routes.py` â‰ˆ5,874 lines (G-28 open) |
 | NFR-POR-01 | D | Done | **No test case** â€” see Â§5.5 uncovered list; macOS screenshots only |
@@ -1081,7 +1081,7 @@ The decisions below are settled by the implementation, by the team's review of v
 | Administrator moderation is part of the current release | FR-ADM-01 to FR-ADM-04 |
 | The owner approves only after inspection, payment, condition photos, and deposit. Before that, the owner can reject or schedule the inspection | Section 4.1, section 4.2, FR-REQ-07, FR-MTG-01 to FR-MTG-07 |
 | The borrower pays in this order: rental fee, then condition photos, then deposit | FR-PAY-13, FR-MTG-05 |
-| Uploaded photos are not part of the database backup in the current release; the evidence backup includes condition photos | NFR-REL-02, G-26 |
+| Database-only backups exclude photographs; evidence ZIP backups include referenced listing and condition photographs | NFR-REL-02, G-26 |
 | **Payment is a two-step record: borrower declares (Declared), owner confirms (Paid)** | FR-PAY-01, FR-EXT-07, Â§4.1, Â§4.2 (v0.5.0, SRS-01 to SRS-03) |
 | **Deposit passes through Declared before Held; refund passes through Refund Declared before Refunded** | FR-PAY-02, FR-PAY-06, Â§3.5, Â§4.1 (v0.5.0, SRS-04) |
 | **Only an independent administrator may uphold, revise or cancel a submitted damage dispute** | FR-PAY-08, FR-ADM-03, section 4.2; updated 2026-12-23 |
@@ -1153,7 +1153,7 @@ The first review (v0.1, 2026-10-17 and 2026-10-18) found these gaps in `main`. T
 | G-23 | Password-reset links are not invalidated after use | SEC-11, FR-AUTH-06 | Resolved on main. Real-inbox delivery remains pending under FR-EXT-03. |
 | G-24 | Email delivery through a real SMTP account has not been verified | FR-EXT-03, FR-NTF-05 | Real SMTP delivery verified for registration, verification resend and opted-in notifications on 2026-12-31 |
 | G-25 | Return reminders and database backups need a scheduler; scripts exist for Windows only | FR-NTF-04, NFR-REL-02, FR-EXT-06 | Windows scheduler execution verified on 2026-12-28; macOS and Linux still need manual scheduling |
-| G-26 | Uploaded photos are stored on local disk and are not backed up | FR-LST-07, NFR-REL-02, FR-EXT-05 | Condition-photo backup verified; listing-photo backup remains excluded and unverified (v0.5.1) |
+| G-26 | Uploaded photos are stored on local disk and are not backed up | FR-LST-07, NFR-REL-02, FR-EXT-05 | Resolved on 2026-12-31: referenced listing and condition photo backup and restoration verified using controlled test images. |
 | G-27 | The unread message badge appears only on the dashboard page | FR-NTF-06 | Resolved |
 | G-28 | All route handlers are in one file of about 3,700 lines | NFR-MNT-02 | Not resolved; testing package measures â‰ˆ5,874 lines at `18df083` |
 | G-29 | The 360 px screen width has not been tested | NFR-USE-03 | Resolved in testing package (TC-17); status promoted in v0.5.0 |

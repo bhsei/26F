@@ -29,7 +29,7 @@ def create_backup(database_path=DATABASE_PATH, backup_directory=BACKUP_DIRECTORY
     return backup_path
 
 
-def create_evidence_backup(database_path, backup_directory, photo_directory):
+def create_evidence_backup(database_path, backup_directory, photo_directory, listing_photo_directory=None):
     """Publish a SQLite snapshot and its referenced inspection photos together."""
     destination = Path(backup_directory)
     destination.mkdir(parents=True, exist_ok=True)
@@ -41,6 +41,12 @@ def create_evidence_backup(database_path, backup_directory, photo_directory):
             filenames = database.execute(
                 "SELECT DISTINCT image_path FROM rental_condition_photos"
             ).fetchall()
+
+            listing_files = []
+            if listing_photo_directory is not None:
+                listing_files = database.execute(
+                    "SELECT DISTINCT image_path FROM equipment WHERE image_path LIKE 'uploads/%'"
+                ).fetchall()
 
         bundle = snapshot.with_suffix(".zip")
         with ZipFile(bundle, "w", compression=ZIP_DEFLATED) as archive:
@@ -54,6 +60,26 @@ def create_evidence_backup(database_path, backup_directory, photo_directory):
                 ):
                     raise ValueError("Invalid inspection photo path in database.")
                 archive.write(photo, f"inspection_photos/{filename}")
+
+
+            if listing_photo_directory is not None:
+                listing_root = Path(listing_photo_directory).resolve()
+
+                for (image_path,) in listing_files:
+                    filename = image_path.removeprefix("uploads/")
+                    photo = (listing_root / filename).resolve()
+
+                    if (
+                        not filename
+                        or "/" in filename
+                        or chr(92) in filename
+                        or ":" in filename
+                        or photo.parent != listing_root
+                        or photo.suffix.lower() not in {".jpg", ".jpeg", ".png", ".webp"}
+                    ):
+                        raise ValueError("Invalid listing photo path in database.")
+
+                    archive.write(photo, f"static/uploads/{filename}")
 
         published = destination / bundle.name
         os.replace(bundle, published)
@@ -78,9 +104,16 @@ def main():
     )
     arguments = parser.parse_args()
     if arguments.inspection_photos:
-        backup_path = create_evidence_backup(
-            arguments.database, arguments.destination, arguments.inspection_photos
-        )
+        listing_directory = Path(arguments.database).resolve().parent / "static" / "uploads"
+        try:
+            backup_path = create_evidence_backup(
+                arguments.database, arguments.destination,
+                arguments.inspection_photos, listing_directory
+            )
+        except (OSError, ValueError):
+            fallback = create_backup(arguments.database, arguments.destination)
+            print(f"Database-only backup preserved: {fallback}")
+            raise
     else:
         backup_path = create_backup(arguments.database, arguments.destination)
     print(f"Database backup created: {backup_path}")

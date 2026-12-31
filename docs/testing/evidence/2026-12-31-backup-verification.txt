@@ -1,0 +1,26 @@
+CampusShare Backup and Restoration Verification
+Date: 2026-12-31
+Requirement: NFR-REL-02
+
+Automated backup tests: 4 passed.
+Database restoration: PASS.
+Listing photo restoration using test images: PASS.
+Inspection photo restoration using test images: PASS.
+Unreferenced photo exclusion: PASS.
+Database backup protection when a photo is missing: PASS.
+
+Windows scheduled backup:
+Execution result: 0.
+Missed runs: 0.
+Archive: campusshare-20261231-220607-359422.zip
+ZIP integrity: PASS.
+SQLite integrity check: ok.
+Original database untouched.
+
+Full regression:
+135 passed, 103 subtests passed.
+Duration: 74.76 seconds.
+Failures: 0.
+
+Result: PASS.
+Backup scope expanded to include listing photographs.

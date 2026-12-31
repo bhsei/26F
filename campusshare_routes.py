@@ -735,10 +735,12 @@ def resend_verification():
         )
         recent_attempts = connection.execute(
             """
-            SELECT COUNT(*)
+            SELECT MAX(
+                COUNT(CASE WHEN email = ? THEN 1 END),
+                COUNT(CASE WHEN ip_address = ? THEN 1 END)
+            )
             FROM verification_email_attempts
-                   WHERE (email = ? OR ip_address = ?)
-                AND attempted_at > datetime('now', ?)
+            WHERE attempted_at > datetime('now', ?)
             """,
             (
                 email,

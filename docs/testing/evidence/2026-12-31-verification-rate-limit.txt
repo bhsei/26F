@@ -1,0 +1,26 @@
+﻿CampusShare Verification Email Rate-Limiting Verification
+Date: 2026-12-31
+Requirement: FR-AUTH-07
+
+Defect:
+Email and IP request counts were incorrectly combined.
+
+Correction:
+Email and IP limits are now evaluated independently.
+
+Verification:
+- Maximum three requests per email per hour
+- Maximum three requests per IP per hour
+- Different email addresses and IP addresses
+- One-hour restriction and expiry
+- Independent email and IP limits
+- Account information disclosure protection
+
+Targeted tests:
+6 passed, 0 failures, 4.61 seconds.
+
+Full regression:
+132 passed, 103 subtests passed, 0 failures.
+Execution time: 89.39 seconds.
+
+Result: PASS

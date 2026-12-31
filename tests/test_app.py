@@ -2459,6 +2459,106 @@ class RentalWorkflowTests(unittest.TestCase):
 
         self.assertEqual(send_email.call_count, 3)
 
+
+    def test_verification_resends_limited_across_different_emails(self):
+        with self.database_connection() as connection:
+            connection.execute(
+                "UPDATE users SET email_verified = 0 WHERE id = ?",
+                (self.borrower_id,),
+            )
+
+        with patch("campusshare_routes.send_verification_email") as send_email:
+            for email in (
+                "first@test.example",
+                "second@test.example",
+                "third@test.example",
+                "borrower@test.example",
+            ):
+                response = self.client.post(
+                    "/resend-verification",
+                    data={"email": email},
+                    environ_overrides={"REMOTE_ADDR": "192.0.2.10"},
+                )
+                self.assertEqual(response.status_code, 200)
+
+            send_email.assert_not_called()
+
+    def test_verification_resend_limit_expires_after_one_hour(self):
+        with self.database_connection() as connection:
+            connection.execute(
+                "UPDATE users SET email_verified = 0 WHERE id = ?",
+                (self.borrower_id,),
+            )
+
+        with patch("campusshare_routes.send_verification_email") as send_email:
+            for _ in range(4):
+                self.client.post(
+                    "/resend-verification",
+                    data={"email": "borrower@test.example"},
+                )
+
+            self.assertEqual(send_email.call_count, 3)
+
+            with self.database_connection() as connection:
+                connection.execute(
+                    """
+                    UPDATE verification_email_attempts
+                    SET attempted_at = datetime('now', '-59 minutes')
+                    """
+                )
+
+            self.client.post(
+                "/resend-verification",
+                data={"email": "borrower@test.example"},
+            )
+            self.assertEqual(send_email.call_count, 3)
+
+            with self.database_connection() as connection:
+                connection.execute(
+                    """
+                    UPDATE verification_email_attempts
+                    SET attempted_at = datetime('now', '-61 minutes')
+                    """
+                )
+
+            response = self.client.post(
+                "/resend-verification",
+                data={"email": "borrower@test.example"},
+            )
+
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(send_email.call_count, 4)
+
+    def test_verification_email_and_ip_limits_are_independent(self):
+        with self.database_connection() as connection:
+            connection.execute(
+                "UPDATE users SET email_verified = 0 WHERE id = ?",
+                (self.borrower_id,),
+            )
+
+        with patch("campusshare_routes.send_verification_email") as send_email:
+            for ip in ("192.0.2.1", "192.0.2.2"):
+                self.client.post(
+                    "/resend-verification",
+                    data={"email": "borrower@test.example"},
+                    environ_overrides={"REMOTE_ADDR": ip},
+                )
+
+            self.client.post(
+                "/resend-verification",
+                data={"email": "another@test.example"},
+                environ_overrides={"REMOTE_ADDR": "192.0.2.3"},
+            )
+
+            response = self.client.post(
+                "/resend-verification",
+                data={"email": "borrower@test.example"},
+                environ_overrides={"REMOTE_ADDR": "192.0.2.3"},
+            )
+
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(send_email.call_count, 3)
+
     def test_login_throttles_repeated_failures_and_clears_after_success(self):
 
         login_data = {
